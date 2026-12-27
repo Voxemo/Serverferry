@@ -20,6 +20,10 @@
   <a href="docs/TECHNICAL.md">Technical guide</a>
 </p>
 
+<p align="center">
+  ⭐ <b>If you like Serverferry, please give it a star.</b> It helps other people find it.
+</p>
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/services-dark.png">
   <img alt="The services page: every service of a server with its tag, its status and the actions for it" src="docs/images/services-light.png">
@@ -159,6 +163,14 @@ Serverferry picks it up again at the next login.
 | [docs/contract.md](docs/contract.md) | Every API route and event |
 | [lab/README.md](lab/README.md) | The test servers |
 | [AGENTS.md](AGENTS.md) | The short briefing for AI assistants: commands, rules, where to look |
+
+## Support the project
+
+If Serverferry saves you time:
+
+- ⭐ **Star this repository**, with the button at the top of the page.
+- 💬 **Tell a colleague** who still deploys by hand over SSH.
+- 🐛 **[Open an issue](https://github.com/Voxemo/Serverferry/issues)** when something does not work, or when you miss something.
 
 ## Contributing
 
