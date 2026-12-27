@@ -1,0 +1,4 @@
+{
+  "_comment": "Only needed for variables the app cannot read from the compose file. Entries here win over detection.",
+  "services": []
+}

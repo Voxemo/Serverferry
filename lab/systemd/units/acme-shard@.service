@@ -1,0 +1,8 @@
+[Unit]
+Description=Acme shard %i
+
+[Service]
+ExecStart=/usr/local/bin/lab-app shard-%i
+
+[Install]
+WantedBy=multi-user.target

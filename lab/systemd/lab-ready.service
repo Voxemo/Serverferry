@@ -1,0 +1,14 @@
+# In /usr/lib, so it counts as part of the system and not as one of "your" services.
+[Unit]
+Description=Lab: create the sample project on the first boot
+Requires=docker.service
+After=docker.service ssh.socket
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=/etc/lab.env
+ExecStart=/usr/local/sbin/lab-entrypoint project
+
+[Install]
+WantedBy=multi-user.target

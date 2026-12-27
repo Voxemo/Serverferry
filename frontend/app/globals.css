@@ -1,0 +1,288 @@
+@import '@fontsource/figtree/latin-400.css';
+@import '@fontsource/figtree/latin-500.css';
+@import '@fontsource/figtree/latin-600.css';
+@import '@fontsource/newsreader/latin-600.css';
+@import '@fontsource/ibm-plex-mono/latin-400.css';
+@import '@fontsource/ibm-plex-mono/latin-500.css';
+@import '@fontsource/ibm-plex-mono/latin-600.css';
+@import 'tailwindcss';
+
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
+/* Cream and maroon.
+   Maroon (accent, link) is the brand: what you can press, what is selected, where the focus is. It is never a state.
+   Green, amber and red are states, always with a shape and words. Red is an orange red, so nobody takes a maroon button
+   for a warning. Everything else is on one warm neutral scale. */
+
+/* A dialog opened from the sidebar is still a part of the page, so it starts from the page's colours again. `.page` does
+   the same for a single element on maroon. */
+:root,
+dialog,
+.page {
+  color-scheme: light;
+  --bg: #faf3e4;
+  --surface: #fffcf4;
+  --raised: #fffdf8;
+  --sunken: #f0e8da;
+  --hover: #f4ecdc;
+  --ink: #2a1a17;
+  --ink-2: #4c3e3a;
+  --muted: #6c635e;
+  --line: #e5dfd3;
+  --line-strong: #c8c1bb;
+  --control: #918782;
+  --on-ink: #faf3e4;
+  --accent: #7a1f2e;
+  --accent-hover: #611522;
+  --accent-edge: #7a1f2e;
+  --on-accent: #fff6e6;
+  --accent-wash: #f2e6e0;
+  --link: #7a1f2e;
+  --green: #17723f;
+  --green-wash: #e3efd9;
+  --amber: #8a5200;
+  --amber-wash: #fbe9c3;
+  --red: #b93600;
+  --red-wash: #fde2d0;
+  --on-red: #fffaf0;
+  --scrim: rgb(42 26 23 / 0.42);
+  --float: 0 0 0 1px rgb(42 26 23 / 0.07), 0 1px 2px rgb(42 26 23 / 0.08), 0 12px 32px -8px rgb(42 26 23 / 0.26);
+
+  --ansi-black: #2a1a17;
+  --ansi-red: #b03300;
+  --ansi-green: #17683a;
+  --ansi-yellow: #7c4a00;
+  --ansi-blue: #2b56a8;
+  --ansi-magenta: #8a3487;
+  --ansi-cyan: #0b6371;
+  --ansi-white: #665d58;
+}
+
+:root[data-theme='dark'],
+[data-theme='dark'] :is(dialog, .page) {
+  color-scheme: dark;
+  --bg: #1a1111;
+  --surface: #241918;
+  --raised: #2c201f;
+  --sunken: #120c0c;
+  --hover: #302524;
+  --ink: #f3e8da;
+  --ink-2: #d2c7bb;
+  --muted: #a0958c;
+  --line: #413633;
+  --line-strong: #5e534e;
+  --control: #8c8179;
+  --on-ink: #1a1111;
+  --accent: #962c3b;
+  --accent-hover: #a93a4a;
+  --accent-edge: #b66b76;
+  --on-accent: #fff6e6;
+  --accent-wash: #371c1e;
+  --link: #cf8f98;
+  --green: #6cc598;
+  --green-wash: #17291d;
+  --amber: #e6b35f;
+  --amber-wash: #33270f;
+  --red: #ff7f4d;
+  --red-wash: #42200f;
+  --on-red: #240d04;
+  --scrim: rgb(8 4 4 / 0.64);
+  --float: 0 0 0 1px rgb(255 236 214 / 0.1), 0 16px 40px -8px rgb(0 0 0 / 0.7);
+
+  --ansi-black: #a0958c;
+  --ansi-red: #ff8a5c;
+  --ansi-green: #6cc598;
+  --ansi-yellow: #e6b35f;
+  --ansi-blue: #8db4f5;
+  --ansi-magenta: #d99be0;
+  --ansi-cyan: #72c4cd;
+  --ansi-white: #f3e8da;
+}
+
+/* The maroon frame: the sidebar, or the top bar of a screen without one. The same names with other values, so every part
+   inside follows. States are lighter here, because the ones of the page cannot be read on maroon. */
+.side {
+  color-scheme: dark;
+  background: var(--bg);
+  color: var(--ink);
+  --bg: #7a1f2e;
+  --surface: #96485a;
+  --raised: #96485a;
+  --sunken: #5d1823;
+  --hover: #8a3341;
+  --ink: #ffffff;
+  --ink-2: #f3dfe0;
+  --muted: #dcc0c4;
+  --line: #8f434f;
+  --line-strong: #a9626d;
+  --control: #c4969d;
+  --accent-wash: #5d1823;
+  --link: #fff6e6;
+  --green: #a5e0bd;
+  --amber: #f7cb80;
+  --red: #ffb795;
+}
+[data-theme='dark'] .side {
+  --bg: #521d24;
+  --surface: #6a3b3f;
+  --raised: #6a3b3f;
+  --sunken: #3f151b;
+  --hover: #612a31;
+  --ink: #f3e8da;
+  --ink-2: #dfcdc3;
+  --muted: #cfbab3;
+  --line: #6c3d41;
+  --line-strong: #855558;
+  --control: #a57c7c;
+  --accent-wash: #6a3b3f;
+  --link: #f3e8da;
+  --green: #8fd6b0;
+  --amber: #eebf72;
+  --red: #ffa27b;
+}
+
+@theme inline {
+  --font-sans: 'Figtree', system-ui, sans-serif;
+  --font-display: 'Newsreader', Georgia, serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
+
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 13px;
+  --text-sm--line-height: 20px;
+  --text-base: 14px;
+  --text-base--line-height: 20px;
+  --text-lg: 18px;
+  --text-lg--line-height: 24px;
+  --text-xl: 24px;
+  --text-xl--line-height: 30px;
+
+  --radius: 6px;
+  --radius-sm: 4px;
+
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-sunken: var(--sunken);
+  --color-hover: var(--hover);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-control: var(--control);
+  --color-on-ink: var(--on-ink);
+  --color-accent: var(--accent);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-edge: var(--accent-edge);
+  --color-on-accent: var(--on-accent);
+  --color-accent-wash: var(--accent-wash);
+  --color-link: var(--link);
+  --color-green: var(--green);
+  --color-green-wash: var(--green-wash);
+  --color-amber: var(--amber);
+  --color-amber-wash: var(--amber-wash);
+  --color-red: var(--red);
+  --color-red-wash: var(--red-wash);
+  --color-on-red: var(--on-red);
+
+  --shadow-float: var(--float);
+}
+
+@layer base {
+  /* Otherwise the hidden texts for screen readers inside a scrolling area make the whole page scroll. */
+  .overflow-auto,
+  .overflow-y-auto {
+    position: relative;
+  }
+
+  * {
+    border-color: var(--line);
+  }
+  html {
+    height: 100%;
+    background: var(--bg);
+    -webkit-text-size-adjust: 100%;
+  }
+  body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    line-height: 20px;
+    -webkit-font-smoothing: antialiased;
+  }
+  button:not(:disabled),
+  summary,
+  label:has(input:not(:disabled)) {
+    cursor: pointer;
+  }
+  :focus-visible {
+    outline: 2px solid var(--link);
+    outline-offset: 1px;
+  }
+  /* Focused only so that reading starts there after a view change. */
+  [tabindex='-1']:focus-visible {
+    outline: none;
+  }
+  ::selection {
+    background: color-mix(in srgb, var(--link) 26%, transparent);
+  }
+  ::placeholder {
+    color: var(--muted);
+    opacity: 1;
+  }
+  /* 16px stops phones from zooming in on focus. */
+  @media (max-width: 639px) {
+    input,
+    select {
+      font-size: 16px !important;
+    }
+  }
+}
+
+.ansi-black { color: var(--ansi-black); }
+.ansi-red { color: var(--ansi-red); }
+.ansi-green { color: var(--ansi-green); }
+.ansi-yellow { color: var(--ansi-yellow); }
+.ansi-blue { color: var(--ansi-blue); }
+.ansi-magenta { color: var(--ansi-magenta); }
+.ansi-cyan { color: var(--ansi-cyan); }
+.ansi-white { color: var(--ansi-white); }
+
+dialog {
+  color: var(--ink);
+}
+/* Its own figures stand on the line, like the letters around them: prod-1, not a small 1 that looks like an i. */
+.font-display {
+  font-variant-numeric: lining-nums;
+}
+dialog::backdrop {
+  background: var(--scrim);
+}
+
+@keyframes enter-up {
+  from { opacity: 0; transform: translateY(8px); }
+}
+@keyframes enter-side {
+  from { opacity: 0; transform: translateX(16px); }
+}
+@keyframes turn {
+  to { transform: rotate(360deg); }
+}
+.enter-up { animation: enter-up 160ms cubic-bezier(0.2, 0.7, 0.3, 1); }
+.enter-side { animation: enter-side 160ms cubic-bezier(0.2, 0.7, 0.3, 1); }
+.turn { animation: turn 900ms linear infinite; }
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  /* Progress must stay visible without movement. */
+  .turn { animation: none !important; }
+}

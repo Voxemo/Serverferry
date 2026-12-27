@@ -1,0 +1,35 @@
+[project]
+name = "serverferry"
+version = "0.1.0"
+license = "Apache-2.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "fastapi>=0.168",
+  "uvicorn[standard]>=0.58",
+  "asyncssh>=2.25,<3",
+  "bcrypt>=5",  # for SSH keys with a passphrase
+  "pydantic>=2.12",
+  "pydantic-settings>=2.16",
+  "sqlalchemy[asyncio]>=2.1",
+  "asyncpg>=0.32",
+  "alembic>=1.20",
+  "pyyaml>=6.0.3",
+]
+
+[dependency-groups]
+dev = ["pytest>=9", "pytest-asyncio>=1.5", "hypothesis>=6.177", "httpx>=0.29", "ruff>=0.14", "websockets>=15"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+testpaths = ["tests"]
+pythonpath = ["."]
+markers = ["lab: needs the local lab (docker compose -f lab/docker-compose.yml up -d)"]
+
+[tool.ruff]
+line-length = 110
+
+[tool.ruff.lint.per-file-ignores]
+"app/models.py" = ["RUF012"]  # type_annotation_map is how SQLAlchemy wants it

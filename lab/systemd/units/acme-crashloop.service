@@ -1,0 +1,11 @@
+[Unit]
+Description=Acme mail sender
+StartLimitIntervalSec=0
+
+[Service]
+ExecStart=/usr/local/bin/lab-app broken
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

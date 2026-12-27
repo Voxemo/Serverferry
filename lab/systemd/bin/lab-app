@@ -1,0 +1,22 @@
+#!/bin/sh
+# Stand-in for a program run by systemd. $1 = how it behaves.
+say() { printf '%s\n' "$*"; }
+case $1 in
+  api)      # healthy and talkative; "reload" (SIGHUP) reads its settings again
+    trap 'say "INFO  settings loaded again"' HUP
+    trap 'say "INFO  bye"; exit 0' TERM
+    say "INFO  listening on :9000"
+    n=0
+    while :; do
+      n=$((n + 1))
+      say "INFO  request seq=$n path=/orders status=200"
+      [ $((n % 10)) -ne 0 ] || printf '\033[31mERROR\033[0m payment timeout seq=%s café\n' "$n"
+      sleep 1 & wait $!
+    done ;;
+  broken)   say "FATAL cannot read /etc/acme/missing.conf"; sleep 1; exit 3 ;;
+  stubborn) trap 'say "INFO  finishing the last job"; sleep 8; exit 0' TERM
+            say "INFO  working"; while :; do sleep 1 & wait $!; done ;;
+  job)      say "INFO  cleaned 12 old files" ;;
+  filelog)  while :; do date >> /var/log/acme-legacy.log; sleep 5; done ;;
+  *)        say "INFO  $1 started"; exec sleep infinity ;;
+esac

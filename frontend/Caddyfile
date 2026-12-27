@@ -1,0 +1,59 @@
+# Serves the exported UI and passes /api and /ws to the backend.
+#
+#   SITE_ADDRESS      What to listen on. Default ":8801" (plain HTTP).
+#                     Production: "https://serverferry.internal.example:8801"
+#   TLS_DIRECTIVE     Empty by default. With an https address:
+#                     "tls internal"                             Caddy's own CA, trust it once per PC
+#                     "tls /certs/site.crt /certs/site.key"      your certificate, mounted in the container
+#   BACKEND_UPSTREAM  Default "backend:8800"
+{
+	admin off
+	skip_install_trust
+	auto_https disable_redirects
+	servers {
+		# HTTP/3 needs a UDP port that Compose does not publish, so do not advertise it.
+		protocols h1 h2
+	}
+}
+
+{$SITE_ADDRESS::8801} {
+	{$TLS_DIRECTIVE}
+
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+		Referrer-Policy no-referrer
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+		Cross-Origin-Opener-Policy same-origin
+		-Server
+	}
+
+	# Caddy keeps the original Host header, which the backend compares with Origin.
+	@backend path /api/* /ws/*
+	handle @backend {
+		reverse_proxy {$BACKEND_UPSTREAM:backend:8800}
+	}
+
+	handle {
+		root * /srv
+		import csp.caddy
+
+		@hashed path /_next/static/*
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+		@pages not path /_next/static/*
+		header @pages Cache-Control "no-cache"
+
+		try_files {path} {path}.html
+		file_server
+	}
+
+	handle_errors 404 {
+		root * /srv
+		import csp.caddy
+		header Cache-Control "no-cache"
+		rewrite * /404.html
+		file_server
+	}
+}

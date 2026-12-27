@@ -1,0 +1,16 @@
+[Unit]
+Description=Acme orders API
+After=network.target
+
+[Service]
+# Environment=OLD_PASSWORD=fake-old-secret-0
+Environment=APP_ENV=production "DB_PASSWORD=fake-unit-secret-1" \
+    API_TOKEN=fake-unit-secret-2
+Environment="DATABASE_URL=postgres://acme:fake-unit-secret-3@db/acme"
+EnvironmentFile=-/etc/acme/api.env
+ExecStart=/usr/local/bin/lab-app api --port 9000 --api-key fake-unit-secret-4 --password=fake-unit-secret-5
+ExecReload=/bin/kill -HUP $MAINPID
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

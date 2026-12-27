@@ -1,0 +1,10 @@
+[Unit]
+Description=Acme website
+Requires=acme-cache.service
+After=acme-cache.service
+
+[Service]
+ExecStart=/usr/local/bin/lab-app web
+
+[Install]
+WantedBy=multi-user.target

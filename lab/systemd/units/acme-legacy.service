@@ -1,0 +1,8 @@
+[Unit]
+Description=Acme legacy importer, logs to its own file
+
+[Service]
+ExecStart=/usr/local/bin/lab-app filelog
+
+[Install]
+WantedBy=multi-user.target

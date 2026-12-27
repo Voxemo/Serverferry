@@ -1,0 +1,8 @@
+[Unit]
+Description=Acme invoice printer
+
+[Service]
+ExecStart=/usr/local/bin/lab-app broken
+
+[Install]
+WantedBy=multi-user.target

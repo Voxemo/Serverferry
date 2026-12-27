@@ -1,0 +1,36 @@
+# Live reload on the same ports:
+#   docker compose -f docker-compose.yml -f docker-compose.dev.yml up
+services:
+  backend:
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8800", "--reload", "--reload-dir", "/srv/app", "--proxy-headers", "--forwarded-allow-ips", "*"]
+    volumes:
+      - ./backend/app:/srv/app
+      - ./backend/config:/srv/config
+      - ./backend/migrations:/srv/migrations
+
+  web:
+    image: node:24-alpine
+    working_dir: /web
+    command: ["sh", "-c", "npm ci && npx next dev -p 3000"]
+    environment:
+      NEXT_TELEMETRY_DISABLED: "1"
+      DEV_POLLING: "1" # see next.config.ts
+    volumes:
+      - ./frontend:/web
+      - web-modules:/web/node_modules
+      - web-build:/web/.next
+
+  # Caddy stays in front, so the browser sees one origin exactly as in production.
+  frontend:
+    image: caddy:2-alpine
+    build: !reset null
+    environment:
+      WEB_UPSTREAM: web:3000
+    volumes:
+      - ./frontend/Caddyfile.dev:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - web
+
+volumes:
+  web-modules:
+  web-build:

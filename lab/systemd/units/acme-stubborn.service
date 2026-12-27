@@ -1,0 +1,8 @@
+[Unit]
+Description=Acme queue worker, slow to stop
+
+[Service]
+ExecStart=/usr/local/bin/lab-app stubborn
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,26 @@
+# On the shared server, with SITE_HOST and FRONTEND_BIND set in .env:
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+services:
+  backend:
+    environment:
+      COOKIE_SECURE: "true"
+    logging: &logging
+      driver: json-file
+      options: { max-size: 10m, max-file: "5" }
+
+  db:
+    logging: *logging
+
+  frontend:
+    environment:
+      SITE_ADDRESS: https://${SITE_HOST:?set SITE_HOST in .env}:8801
+      # "tls internal" = Caddy's own CA, which each PC trusts once. For a company certificate
+      # put both files in ./certs and set TLS_DIRECTIVE="tls /certs/site.crt /certs/site.key".
+      TLS_DIRECTIVE: ${TLS_DIRECTIVE:-tls internal}
+    volumes:
+      - caddy-data:/data
+      - ./certs:/certs:ro
+    logging: *logging
+
+volumes:
+  caddy-data:

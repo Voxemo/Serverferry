@@ -1,0 +1,103 @@
+services:
+  #@begin AUTH_SERVICE
+  auth-service:
+    image: @REGISTRY@/@AUTH_SERVICE_REPO@:${@AUTH_SERVICE_VAR@}
+    environment:
+      DB_HOST: ${DB_HOST}
+      DB_PASSWORD: ${DB_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET}
+    restart: unless-stopped
+  #@end AUTH_SERVICE
+
+  #@begin BILLING
+  billing:
+    image: @REGISTRY@/@BILLING_REPO@:${@BILLING_VAR@}
+    environment:
+      DB_HOST: ${DB_HOST}
+      DB_PASSWORD: ${DB_PASSWORD}
+      STRIPE_API_KEY: ${STRIPE_API_KEY}
+    restart: unless-stopped
+  #@end BILLING
+
+  #@begin WEB_APP
+  web-app:
+    image: "@REGISTRY@/@WEB_APP_REPO@:${@WEB_APP_VAR@}"
+    ports:
+      - "${WEB_PORT}:80"
+    #@begin AUTH_SERVICE
+    depends_on:
+      - auth-service
+    #@end AUTH_SERVICE
+    restart: unless-stopped
+  #@end WEB_APP
+
+  #@begin WORKER
+  worker:
+    image: @REGISTRY@/@WORKER_REPO@:${@WORKER_VAR@}
+    environment:
+      ROLE: worker
+    restart: unless-stopped
+
+  # Same image and tag variable as worker: both must be deployed together.
+  worker-scheduler:
+    image: @REGISTRY@/@WORKER_REPO@:${@WORKER_VAR@}
+    environment:
+      ROLE: scheduler
+    restart: unless-stopped
+  #@end WORKER
+
+  #@begin NOTIFIER
+  notifier:
+    image: @REGISTRY@/@NOTIFIER_REPO@:${@NOTIFIER_VAR@}
+    environment:
+      SMTP_HOST: ${SMTP_HOST}
+    restart: unless-stopped
+  #@end NOTIFIER
+
+  #@begin SEARCH_ENGINE
+  search-engine:
+    image: @REGISTRY@/@SEARCH_ENGINE_REPO@:${@SEARCH_ENGINE_VAR@}
+    volumes:
+      - search-data:/data
+    restart: unless-stopped
+  #@end SEARCH_ENGINE
+
+  #@begin ANALYTICS
+  analytics:
+    image: @REGISTRY@/@ANALYTICS_REPO@:${@ANALYTICS_VAR@:-@ANALYTICS_TAG:v0.9.4@}
+    restart: unless-stopped
+  #@end ANALYTICS
+
+  #@begin SAMPLE
+  db:
+    image: @REGISTRY@/postgres:17.12-alpine
+    environment:
+      POSTGRES_USER: acme
+      POSTGRES_DB: acme_db
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      #@begin DB_PASSWORD_ALWAYS
+      # Ask for the password on local connections too, not only over the network.
+      POSTGRES_INITDB_ARGS: "--auth-local=scram-sha-256 --auth-host=scram-sha-256"
+      #@end DB_PASSWORD_ALWAYS
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U acme -d acme_db"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
+  # Fixed tag: nothing in .env to change.
+  edge-proxy:
+    image: @REGISTRY@/edge-proxy:1.4.0
+    restart: unless-stopped
+  #@end SAMPLE
+
+volumes:
+  search-data:
+  #@begin SAMPLE
+  db-data:
+  #@end SAMPLE

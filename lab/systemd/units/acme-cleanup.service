@@ -1,0 +1,6 @@
+[Unit]
+Description=Acme nightly cleanup
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/lab-app job

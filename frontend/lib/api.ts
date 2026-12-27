@@ -1,0 +1,210 @@
+import type * as T from './types'
+
+/** Every failed call throws this, so screens can always show what happened and what to do next. */
+export class ApiError extends Error {
+  constructor(readonly info: T.ErrorInfo) {
+    super(info.message)
+  }
+}
+
+export function toErrorInfo(error: unknown): T.ErrorInfo {
+  if (error instanceof ApiError) return error.info
+  return {
+    code: 'internal',
+    message: 'Something went wrong in this page.',
+    hint: 'Reload the page and try again.',
+    detail: error instanceof Error ? error.message : String(error),
+  }
+}
+
+let onNotConnected: (connectionId: string) => void = () => {}
+export function setNotConnectedHandler(handler: (connectionId: string) => void) {
+  onNotConnected = handler
+}
+
+async function request<R>(method: string, path: string, body?: unknown): Promise<R> {
+  let response: Response
+  try {
+    response = await fetch(`/api${path}`, {
+      method,
+      credentials: 'same-origin',
+      headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+      body: body === undefined ? undefined : JSON.stringify(body),
+    })
+  } catch {
+    throw new ApiError({
+      code: 'internal',
+      message: 'Serverferry could not be reached.',
+      hint: 'Check that your VPN is connected, then try again.',
+    })
+  }
+  if (response.status === 204) return undefined as R
+  const data: unknown = await response.json().catch(() => null)
+  if (response.ok) return data as R
+
+  const info = (data as { error?: T.ErrorInfo } | null)?.error
+  if (!info) {
+    throw new ApiError({
+      code: 'internal',
+      message: 'Serverferry is not responding properly.',
+      hint: 'It may be restarting. Try again in a few seconds.',
+      detail: `HTTP ${response.status} for ${method} ${path}`,
+    })
+  }
+  const connectionId = /^\/connections\/([^/?]+)/.exec(path)?.[1]
+  if (info.code === 'not_connected' && connectionId) onNotConnected(decodeURIComponent(connectionId))
+  throw new ApiError(info)
+}
+
+const get = <R>(path: string) => request<R>('GET', path)
+const post = <R>(path: string, body?: unknown) => request<R>('POST', path, body)
+
+const e = encodeURIComponent
+const conn = (cid: string) => `/connections/${e(cid)}`
+const proj = (cid: string, pid: string) => `${conn(cid)}/projects/${e(pid)}`
+
+export const api = {
+  session: () => get<void>('/session'),
+  settings: () => get<T.PublicSettings>('/settings'),
+  /** Someone is using the app: restarts the idle timer of every connection. */
+  activity: () => post<void>('/activity'),
+  instances: () => get<T.KnownInstance[]>('/instances'),
+  forgetInstance: (host: string, port: number) => request<void>('DELETE', `/instances/${e(host)}/${port}`),
+
+  connections: () => get<T.Connection[]>('/connections'),
+  connect: (body: T.ConnectRequest) => post<T.Connection>('/connections', body),
+  disconnect: (cid: string) => request<void>('DELETE', conn(cid)),
+  answerChallenge: (cid: string, prompt_id: string, answers: string[]) =>
+    post<T.Connection>(`${conn(cid)}/challenge`, { prompt_id, answers }),
+  answerHostKey: (cid: string, prompt_id: string, accept: boolean) =>
+    post<T.Connection>(`${conn(cid)}/host-key`, { prompt_id, accept }),
+  setLabel: (cid: string, body: T.LabelRequest) => request<T.Connection>('PATCH', `${conn(cid)}/label`, body),
+  installCrane: (cid: string) => post<T.Capabilities>(`${conn(cid)}/crane`),
+
+  projects: (cid: string) => get<T.Project[]>(`${conn(cid)}/projects`),
+  openProject: (cid: string, body: T.OpenProjectRequest) => post<T.Project>(`${conn(cid)}/projects`, body),
+  composeFiles: (cid: string, path: string) =>
+    get<{ files: string[] }>(`${conn(cid)}/compose-files?path=${e(path)}`),
+  projectNames: (cid: string, path: string, env: string, files: string) =>
+    get<T.ProjectNames>(
+      `${conn(cid)}/project-names?path=${e(path)}${env && `&env_path=${e(env)}`}${files && `&compose_file=${e(files)}`}`,
+    ),
+  services: (cid: string, pid: string) => get<T.ServicesView>(`${proj(cid, pid)}/services`),
+  status: (cid: string, pid: string, refresh: boolean) =>
+    get<T.ServiceStatusInfo[]>(`${proj(cid, pid)}/status?refresh=${refresh}`),
+  tags: (cid: string, pid: string, repo: string, refresh: boolean) =>
+    get<T.TagList>(`${proj(cid, pid)}/tags?repo=${e(repo)}&refresh=${refresh}`),
+  checkTag: (cid: string, pid: string, repo: string, tag: string) =>
+    get<T.TagCheck>(`${proj(cid, pid)}/tags/check?repo=${e(repo)}&tag=${e(tag)}`),
+  previewEnv: (cid: string, pid: string, changes: T.TagChange[]) =>
+    post<T.EnvPreview>(`${proj(cid, pid)}/env/preview`, { changes }),
+  saveTags: (cid: string, pid: string, changes: T.TagChange[], expected_sha256: string) =>
+    post<T.EnvFileInfo>(`${proj(cid, pid)}/env`, { changes, expected_sha256 }),
+  backups: (cid: string, pid: string) => get<T.EnvBackup[]>(`${proj(cid, pid)}/env/backups`),
+  restoreBackup: (cid: string, pid: string, name: string, expected_sha256: string) =>
+    post<T.EnvFileInfo>(`${proj(cid, pid)}/env/restore`, { name, expected_sha256 }),
+  setMapping: (cid: string, pid: string, envVar: string, body: T.MappingRequest) =>
+    request<void>('PUT', `${proj(cid, pid)}/mapping/${e(envVar)}`, body),
+  deleteMapping: (cid: string, pid: string, envVar: string) =>
+    request<void>('DELETE', `${proj(cid, pid)}/mapping/${e(envVar)}`),
+
+  deploy: (cid: string, pid: string, body: T.DeployRequest) =>
+    post<T.Deployment>(`${proj(cid, pid)}/deployments`, body),
+  serviceAction: (cid: string, pid: string, body: T.ServiceActionRequest) =>
+    post<T.Deployment>(`${proj(cid, pid)}/services/action`, body),
+  composeDown: (cid: string, pid: string, confirm: string) => post<T.Deployment>(`${proj(cid, pid)}/down`, { confirm }),
+  deployments: (cid: string) => get<T.Deployment[]>(`${conn(cid)}/deployments?limit=50`),
+  deployment: (cid: string, id: string) => get<T.Deployment>(`${conn(cid)}/deployments/${e(id)}`),
+  deployLog: (cid: string, id: string, offset: number) =>
+    get<T.DeployLog>(`${conn(cid)}/deployments/${e(id)}/log?offset=${offset}`),
+  cancelDeployment: (cid: string, id: string) => post<T.Deployment>(`${conn(cid)}/deployments/${e(id)}/cancel`),
+  rollBack: (cid: string, id: string) => post<T.Deployment>(`${conn(cid)}/deployments/${e(id)}/rollback`),
+
+  containers: (cid: string) => get<T.Container[]>(`${conn(cid)}/containers`),
+  containerAction: (cid: string, id: string, action: T.ContainerAction) =>
+    post<T.Container>(`${conn(cid)}/containers/${e(id)}/${action}`),
+  audit: (cid: string) => get<T.AuditEntry[]>(`${conn(cid)}/audit?limit=100`),
+
+  units: (cid: string) => get<T.Unit[]>(`${conn(cid)}/units`),
+  unitAction: (cid: string, action: T.UnitAction, names: string[]) =>
+    post<T.UnitActionResult[]>(`${conn(cid)}/units/actions`, { action, names }),
+  unitFile: (cid: string, name: string) => get<T.UnitFile>(`${conn(cid)}/units/${e(name)}/file`),
+
+  folder: (cid: string, path: string) => get<T.Folder>(`${conn(cid)}/files?path=${e(path)}`),
+  searchFiles: (cid: string, path: string, name: string) =>
+    get<T.FileSearch>(`${conn(cid)}/files/search?path=${e(path)}&name=${e(name)}`),
+  file: (cid: string, path: string, options: { part?: 'start' | 'end'; version?: string } = {}) =>
+    get<T.FileContent>(
+      `${conn(cid)}/files/content?path=${e(path)}&part=${options.part ?? 'start'}${options.version ? `&version=${e(options.version)}` : ''}`,
+    ),
+  checkFile: (cid: string, body: T.CheckFileRequest) => post<T.FileCheck>(`${conn(cid)}/files/check`, body),
+  saveFile: (cid: string, body: T.SaveFileRequest) => post<T.SavedFile>(`${conn(cid)}/files/content`, body),
+  fileVersions: (cid: string, path: string) => get<T.FileVersion[]>(`${conn(cid)}/files/versions?path=${e(path)}`),
+  newFolder: (cid: string, path: string) => post<T.FileEntry>(`${conn(cid)}/files/folder`, { path }),
+  renameFile: (cid: string, path: string, name: string) =>
+    post<T.FileEntry>(`${conn(cid)}/files/rename`, { path, name }),
+  transferFiles: (cid: string, body: T.TransferFilesRequest) =>
+    post<T.FileResult[]>(`${conn(cid)}/files/transfer`, body),
+  deleteFiles: (cid: string, paths: string[]) => post<T.FileResult[]>(`${conn(cid)}/files/delete`, { paths }),
+  trash: (cid: string) => get<T.TrashItem[]>(`${conn(cid)}/files/trash`),
+  restoreFromTrash: (cid: string, ids: string[]) =>
+    post<T.FileResult[]>(`${conn(cid)}/files/trash/restore`, { ids }),
+  /** For good. */
+  emptyTrash: (cid: string, ids: string[]) => post<T.FileResult[]>(`${conn(cid)}/files/trash/empty`, { ids }),
+  fileOwners: (cid: string) => get<T.FileOwners>(`${conn(cid)}/files/owners`),
+  setFilePermissions: (cid: string, body: T.FilePermissionsRequest) =>
+    post<T.FileEntry>(`${conn(cid)}/files/permissions`, body),
+
+  gitRepos: (cid: string, also: string[]) =>
+    get<T.GitRepos>(`${conn(cid)}/git/repos${also.length ? `?${also.map((path) => `also=${e(path)}`).join('&')}` : ''}`),
+  gitRepo: (cid: string, path: string) => get<T.GitDetail>(`${conn(cid)}/git/repo?path=${e(path)}`),
+  gitFetch: (cid: string, path: string) => post<T.GitRepo>(`${conn(cid)}/git/fetch`, { path }),
+  gitIncoming: (cid: string, path: string) => get<T.GitIncoming>(`${conn(cid)}/git/incoming?path=${e(path)}`),
+  gitPull: (cid: string, body: T.GitPullRequest) => post<T.GitResult>(`${conn(cid)}/git/pull`, body),
+  gitSwitch: (cid: string, body: T.GitSwitchRequest) => post<T.GitResult>(`${conn(cid)}/git/switch`, body),
+  gitGoBack: (cid: string, body: T.GitGoBackRequest) => post<T.GitResult>(`${conn(cid)}/git/go-back`, body),
+  gitCommitFiles: (cid: string, body: T.GitCommitRequest) => post<T.GitResult>(`${conn(cid)}/git/commit`, body),
+  gitOutgoing: (cid: string, path: string) => get<T.GitOutgoing>(`${conn(cid)}/git/outgoing?path=${e(path)}`),
+  gitPush: (cid: string, body: T.GitPushRequest) => post<T.GitResult>(`${conn(cid)}/git/push`, body),
+  /** 50 at a time, newest first. */
+  gitHistory: (cid: string, path: string, skip: number) =>
+    get<T.GitCommit[]>(`${conn(cid)}/git/history?path=${e(path)}&skip=${skip}`),
+  gitCommit: (cid: string, path: string, sha: string) =>
+    get<T.GitCommitDetail>(`${conn(cid)}/git/commit?path=${e(path)}&sha=${e(sha)}`),
+  /** Of one file: what `sha` changed in it, or without one, how it differs from the last commit. */
+  gitDiff: (cid: string, path: string, file: string, range: { sha?: string; from?: string } = {}) =>
+    get<T.GitDiff>(
+      `${conn(cid)}/git/diff?path=${e(path)}&file=${e(file)}${range.sha ? `&sha=${e(range.sha)}` : ''}${range.from ? `&from=${e(range.from)}` : ''}`,
+    ),
+
+  terminals: (cid: string) => get<T.TerminalInfo[]>(`${conn(cid)}/terminals`),
+  openTerminal: (cid: string, body: T.TerminalRequest) => post<T.TerminalInfo>(`${conn(cid)}/terminals`, body),
+  closeTerminal: (cid: string, tid: string) => request<void>('DELETE', `${conn(cid)}/terminals/${e(tid)}`),
+}
+
+/** Where a log is read: live over a WebSocket, and as a link the browser downloads, because a whole log can be large. */
+export interface LogSource {
+  live: string
+  file: string
+}
+
+export const containerLog = (cid: string, id: string): LogSource => ({
+  live: `/ws/logs/${e(cid)}/${e(id)}`,
+  file: `/api${conn(cid)}/containers/${e(id)}/logs.txt`,
+})
+
+export const unitLog = (cid: string, name: string): LogSource => ({
+  live: `/ws/unit-logs/${e(cid)}/${e(name)}`,
+  file: `/api${conn(cid)}/units/${e(name)}/logs.txt`,
+})
+
+/** A file as it is, a folder as .tar.gz. A link, so the browser saves it without holding it in memory. */
+export const fileDownload = (cid: string, path: string) => `/api${conn(cid)}/files/download?path=${e(path)}`
+
+/** For an upload with progress, see lib/upload.ts. `path` includes the name. */
+export const fileUpload = (cid: string, path: string, overwrite: boolean) =>
+  `/api${conn(cid)}/files/upload?path=${e(path)}&overwrite=${overwrite}`
+
+export function wsUrl(path: string) {
+  return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}${path}`
+}

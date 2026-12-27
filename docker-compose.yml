@@ -1,0 +1,74 @@
+name: serverferry
+
+services:
+  db:
+    image: postgres:18.6
+    environment:
+      POSTGRES_USER: serverferry
+      POSTGRES_DB: serverferry
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?copy .env.example to .env first}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5440}:5432"
+    volumes:
+      # Postgres 18 images keep data in a versioned folder below this path.
+      - db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U serverferry -d serverferry"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    image: serverferry/backend
+    build: ./backend
+    command: ["alembic", "upgrade", "head"]
+    environment: &backend-env
+      DATABASE_URL: postgresql+asyncpg://serverferry:${POSTGRES_PASSWORD}@db:5432/serverferry
+      ALLOWED_HOSTS: ${ALLOWED_HOSTS:-10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}
+      LOGIN_FAILURE_LIMIT: ${LOGIN_FAILURE_LIMIT:-3}
+      LOGIN_FAILURE_WINDOW_SECONDS: ${LOGIN_FAILURE_WINDOW_SECONDS:-600}
+      SESSION_GRACE_SECONDS: ${SESSION_GRACE_SECONDS:-600}
+      IDLE_TIMEOUT_SECONDS: ${IDLE_TIMEOUT_SECONDS:-1800}
+      ADMIN_USERNAME: ${ADMIN_USERNAME:-admin}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
+      SITE_HOSTS: ${SITE_HOST:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+
+  backend:
+    image: serverferry/backend
+    build: ./backend
+    environment: *backend-env
+    ports:
+      - "127.0.0.1:${BACKEND_PORT:-8800}:8800"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as u; u.urlopen('http://127.0.0.1:8800/api/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    restart: unless-stopped
+
+  frontend:
+    image: serverferry/frontend
+    build: ./frontend
+    ports:
+      - "${FRONTEND_BIND:-127.0.0.1}:${FRONTEND_PORT:-8801}:8801"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+
+networks:
+  default:
+    name: serverferry
+
+volumes:
+  db-data:

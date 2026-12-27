@@ -1,0 +1,257 @@
+# Local test lab: four SSH servers with their own Docker, and a private registry.
+# Start:  docker compose -f lab/docker-compose.yml up -d --build
+# The app's Compose project must exist first, because it creates the network.
+# Every setting has a default, so lab/.env is optional. See lab/README.md.
+name: serverferry-lab
+
+x-server: &server
+  image: serverferry-lab/server
+  build:
+    context: .
+    dockerfile: server/Dockerfile
+    target: server
+  privileged: true
+  init: true
+  # Like a real reboot: no stale pid files or sockets.
+  tmpfs:
+    - /run
+    - /tmp
+  networks: [console]
+  depends_on:
+    certs:
+      condition: service_completed_successfully
+    registry:
+      condition: service_healthy
+    seed:
+      condition: service_completed_successfully
+  healthcheck:
+    test: ["CMD", "lab-ctl", "healthy"]
+    interval: 10s
+    timeout: 10s
+    retries: 6
+    start_period: 300s
+    start_interval: 2s
+  stop_grace_period: 40s
+  restart: unless-stopped
+
+x-server-env: &server-env
+  LAB_SSH_USER: ${LAB_SSH_USER:-deploy}
+  LAB_SSH_PASSWORD: ${LAB_SSH_PASSWORD:-deploy-lab-pass}
+  LAB_TOTP_SECRET: ${LAB_TOTP_SECRET:-JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP}
+  LAB_REGISTRY_HOST: ${LAB_REGISTRY_HOST:-registry.lab.test}
+  LAB_REGISTRY_USER: ${LAB_REGISTRY_USER:-deployer}
+  LAB_REGISTRY_PASSWORD: ${LAB_REGISTRY_PASSWORD:-registry-lab-pass}
+  LAB_REPO_PREFIX: ${LAB_REPO_PREFIX-acme}
+  # "-" and not ":-" so that an empty value removes the service.
+  # The SVC_ prefix keeps these from overriding the names in the sample .env file.
+  SVC_AUTH_SERVICE_REPO: ${LAB_AUTH_SERVICE_REPO-auth-service}
+  SVC_AUTH_SERVICE_VAR: ${LAB_AUTH_SERVICE_VAR:-AUTH_SERVICE_TAG}
+  SVC_AUTH_SERVICE_TAG: ${LAB_AUTH_SERVICE_TAG:-}
+  SVC_BILLING_REPO: ${LAB_BILLING_REPO-billing}
+  SVC_BILLING_VAR: ${LAB_BILLING_VAR:-BILLING_TAG}
+  SVC_BILLING_TAG: ${LAB_BILLING_TAG:-}
+  SVC_WEB_APP_REPO: ${LAB_WEB_APP_REPO-web-app}
+  SVC_WEB_APP_VAR: ${LAB_WEB_APP_VAR:-WEB_APP_TAG}
+  SVC_WEB_APP_TAG: ${LAB_WEB_APP_TAG:-}
+  SVC_WORKER_REPO: ${LAB_WORKER_REPO-worker}
+  SVC_WORKER_VAR: ${LAB_WORKER_VAR:-WORKER_TAG}
+  SVC_WORKER_TAG: ${LAB_WORKER_TAG:-}
+  SVC_NOTIFIER_REPO: ${LAB_NOTIFIER_REPO-notifier}
+  SVC_NOTIFIER_VAR: ${LAB_NOTIFIER_VAR:-NOTIFIER_TAG}
+  SVC_NOTIFIER_TAG: ${LAB_NOTIFIER_TAG:-}
+  SVC_SEARCH_ENGINE_REPO: ${LAB_SEARCH_ENGINE_REPO-search-engine}
+  SVC_SEARCH_ENGINE_VAR: ${LAB_SEARCH_ENGINE_VAR:-SEARCH_ENGINE_TAG}
+  SVC_SEARCH_ENGINE_TAG: ${LAB_SEARCH_ENGINE_TAG:-}
+  SVC_ANALYTICS_REPO: ${LAB_ANALYTICS_REPO-analytics}
+  SVC_ANALYTICS_VAR: ${LAB_ANALYTICS_VAR:-ANALYTICS_TAG}
+  SVC_ANALYTICS_TAG: ${LAB_ANALYTICS_TAG:-}
+
+services:
+  # Creates the lab CA, the registry certificate and the registry login file.
+  certs:
+    image: serverferry-lab/tools
+    build: ./tools
+    command: ["sh", "/opt/lab/certs.sh"]
+    environment:
+      LAB_REGISTRY_USER: ${LAB_REGISTRY_USER:-deployer}
+      LAB_REGISTRY_PASSWORD: ${LAB_REGISTRY_PASSWORD:-registry-lab-pass}
+    volumes:
+      - certs:/certs
+    network_mode: none
+    restart: "no"
+
+  registry:
+    image: registry:3
+    # Cleans up after the health check, which leaves a dead process each time. Without it Docker runs out of processes.
+    init: true
+    environment:
+      REGISTRY_HTTP_ADDR: ":443"
+      REGISTRY_HTTP_TLS_CERTIFICATE: /certs/registry.crt
+      REGISTRY_HTTP_TLS_KEY: /certs/registry.key
+      REGISTRY_AUTH: htpasswd
+      REGISTRY_AUTH_HTPASSWD_REALM: Lab registry
+      REGISTRY_AUTH_HTPASSWD_PATH: /certs/htpasswd
+      REGISTRY_STORAGE_DELETE_ENABLED: "true"
+      OTEL_TRACES_EXPORTER: none
+    volumes:
+      - certs:/certs:ro
+      - registry-data:/var/lib/registry
+    networks:
+      console:
+        aliases: [registry.lab.test]
+    depends_on:
+      certs:
+        condition: service_completed_successfully
+    healthcheck:
+      # 401 means: TLS works and a login is required.
+      test: ["CMD-SHELL", "wget --no-check-certificate -S -O /dev/null https://127.0.0.1/v2/ 2>&1 | grep -q ' 401 '"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  # Fills the registry with sample images, then exits. Safe to run again.
+  seed:
+    image: serverferry-lab/tools
+    build: ./tools
+    command: ["lab-seed"]
+    environment:
+      LAB_REGISTRY_HOST: ${LAB_REGISTRY_HOST:-registry.lab.test}
+      LAB_REGISTRY_USER: ${LAB_REGISTRY_USER:-deployer}
+      LAB_REGISTRY_PASSWORD: ${LAB_REGISTRY_PASSWORD:-registry-lab-pass}
+    volumes:
+      - certs:/certs:ro
+      - seed-state:/seed
+    networks: [console]
+    depends_on:
+      registry:
+        condition: service_healthy
+    restart: "no"
+
+  # Password login. crane installed.
+  lab-password:
+    <<: *server
+    hostname: lab-password
+    environment:
+      <<: *server-env
+      LAB_AUTH_MODE: password
+      LAB_DB_PASSWORD_ALWAYS: "true"
+      LAB_SUDO_RULE: all
+      LAB_IMAGE_STORE: overlay2
+      LAB_LOGGED_OUT: "false"
+    ports:
+      - "127.0.0.1:${LAB_PASSWORD_PORT:-2201}:22"
+    volumes:
+      - lab-password-docker:/var/lib/docker
+      - lab-password-state:/var/lib/lab
+      - lab-password-srv:/srv
+      - lab-password-root:/root
+      - certs:/mnt/lab-certs:ro
+      - seed-state:/mnt/lab-seed:ro
+      - ./extra-ca:/mnt/extra-ca:ro
+
+  # One-time code first, then the password. crane installed.
+  lab-otp-first:
+    <<: *server
+    hostname: lab-otp-first
+    environment:
+      <<: *server-env
+      LAB_AUTH_MODE: otp-first
+      LAB_DB_PASSWORD_ALWAYS: "false"
+      LAB_SUDO_RULE: su
+      LAB_IMAGE_STORE: containerd
+      LAB_LOGGED_OUT: "false"
+    ports:
+      - "127.0.0.1:${LAB_OTP_FIRST_PORT:-2202}:22"
+    volumes:
+      - lab-otp-first-docker:/var/lib/docker
+      - lab-otp-first-state:/var/lib/lab
+      - lab-otp-first-srv:/srv
+      - lab-otp-first-root:/root
+      - certs:/mnt/lab-certs:ro
+      - seed-state:/mnt/lab-seed:ro
+      - ./extra-ca:/mnt/extra-ca:ro
+
+  # Password first, then the one-time code. No crane, and logged out of the registry.
+  lab-otp-last:
+    <<: *server
+    image: serverferry-lab/server-no-crane
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+      target: server-no-crane
+    hostname: lab-otp-last
+    environment:
+      <<: *server-env
+      LAB_AUTH_MODE: otp-last
+      LAB_DB_PASSWORD_ALWAYS: "false"
+      LAB_SUDO_RULE: su-no-args
+      LAB_IMAGE_STORE: containerd
+      LAB_LOGGED_OUT: "true"
+    ports:
+      - "127.0.0.1:${LAB_OTP_LAST_PORT:-2203}:22"
+    volumes:
+      - lab-otp-last-docker:/var/lib/docker
+      - lab-otp-last-state:/var/lib/lab
+      - lab-otp-last-srv:/srv
+      - lab-otp-last-root:/root
+      - certs:/mnt/lab-certs:ro
+      - seed-state:/mnt/lab-seed:ro
+      - ./extra-ca:/mnt/extra-ca:ro
+
+  # Password login, and systemd as the first process: for the Systemctl tab. ssh and Docker are units here.
+  lab-systemd:
+    <<: *server
+    image: serverferry-lab/server-systemd
+    build:
+      context: .
+      dockerfile: server/Dockerfile
+      target: server-systemd
+    init: false  # systemd must be process 1
+    cgroup: private
+    hostname: lab-systemd
+    environment:
+      <<: *server-env
+      container: docker
+      LAB_SYSTEMD: "true"
+      LAB_AUTH_MODE: password
+      LAB_DB_PASSWORD_ALWAYS: "false"
+      LAB_SUDO_RULE: su
+      LAB_IMAGE_STORE: overlay2
+      LAB_LOGGED_OUT: "false"
+    ports:
+      - "127.0.0.1:${LAB_SYSTEMD_PORT:-2204}:22"
+    volumes:
+      - lab-systemd-docker:/var/lib/docker
+      - lab-systemd-state:/var/lib/lab
+      - lab-systemd-srv:/srv
+      - lab-systemd-root:/root
+      - certs:/mnt/lab-certs:ro
+      - seed-state:/mnt/lab-seed:ro
+      - ./extra-ca:/mnt/extra-ca:ro
+
+networks:
+  console:
+    name: serverferry
+    external: true
+
+volumes:
+  certs:
+  registry-data:
+  seed-state:
+  lab-password-docker:
+  lab-password-state:
+  lab-password-srv:
+  lab-password-root:
+  lab-otp-first-docker:
+  lab-otp-first-state:
+  lab-otp-first-srv:
+  lab-otp-first-root:
+  lab-systemd-docker:
+  lab-systemd-state:
+  lab-systemd-srv:
+  lab-systemd-root:
+  lab-otp-last-docker:
+  lab-otp-last-state:
+  lab-otp-last-srv:
+  lab-otp-last-root:

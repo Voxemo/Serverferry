@@ -1,0 +1,188 @@
+/* The guide is read like a document: longer lines of text, a little larger than the app around it. */
+.help-text {
+  font-size: 14px;
+  line-height: 22px;
+}
+.help-text section > h2 {
+  scroll-margin-top: 64px;
+}
+.help-text h3 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 24px 0 6px;
+}
+/* Only the text of the guide. Figures keep the spacing of the real interface. */
+.help-text section > :is(p, ul, ol) {
+  max-width: 700px;
+}
+.help-text section > :is(p, ul, ol) + :is(p, ul, ol) {
+  margin-top: 10px;
+}
+.help-text section > :is(figure, pre, table) + :is(p, ul, ol) {
+  margin-top: 16px;
+}
+.help-text .bullets {
+  list-style: disc;
+  padding-left: 18px;
+}
+.help-text .bullets > li::marker {
+  color: var(--control);
+}
+.help-text .bullets > li + li {
+  margin-top: 4px;
+}
+.help-text .steps {
+  counter-reset: step;
+}
+.help-text .steps > li {
+  counter-increment: step;
+  position: relative;
+  padding: 0 0 10px 32px;
+}
+.help-text .steps > li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  width: 18px;
+  text-align: right;
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--muted);
+}
+.help-text .steps > li:last-child {
+  padding-bottom: 0;
+}
+
+.help-table {
+  width: 100%;
+  margin-top: 14px;
+  border-top: 1px solid var(--ink);
+  border-collapse: collapse;
+  font-size: 13px;
+  line-height: 20px;
+  text-align: left;
+}
+.help-table thead th {
+  padding: 7px 16px 7px 0;
+  font-size: 12px;
+  line-height: 16px;
+  font-weight: 400;
+  color: var(--muted);
+}
+.help-table tr {
+  border-bottom: 1px solid var(--line);
+}
+.help-table tbody th,
+.help-table td {
+  padding: 8px 16px 8px 0;
+  vertical-align: top;
+  font-weight: 400;
+}
+.help-table tbody th {
+  font-weight: 500;
+}
+.help-table td:last-child {
+  padding-right: 0;
+}
+
+/* A phone reads one row as one paragraph: name, then its cells with their heads. */
+@media (max-width: 639px) {
+  .help-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .help-table,
+  .help-table tbody,
+  .help-table tr,
+  .help-table tbody th,
+  .help-table td {
+    display: block;
+  }
+  .help-table tr {
+    padding: 10px 0;
+  }
+  .help-table[hidden],
+  .help-table tr[hidden] {
+    display: none;
+  }
+  .help-table tbody th,
+  .help-table td {
+    padding: 0;
+  }
+  .help-table td[data-head]::before {
+    content: attr(data-head) ': ';
+    color: var(--muted);
+  }
+}
+
+::highlight(help-search) {
+  background-color: color-mix(in srgb, var(--amber) 32%, transparent);
+}
+
+@media print {
+  /* Paper is always light, whatever the screen was. */
+  :root,
+  :root[data-theme='dark'] {
+    color-scheme: light;
+    --bg: #fff;
+    --surface: #fff;
+    --raised: #fff;
+    --sunken: #f4f0e8;
+    --hover: #fff;
+    --ink: #000;
+    --ink-2: #2a2320;
+    --muted: #574e49;
+    --line: #dcd6cc;
+    --line-strong: #b5ada6;
+    --control: #918782;
+    --on-ink: #fff;
+    --accent: #7a1f2e;
+    --accent-edge: #7a1f2e;
+    --on-accent: #fff;
+    --accent-wash: #f5ebe7;
+    --link: #7a1f2e;
+    --green: #17723f;
+    --green-wash: #e3efd9;
+    --amber: #8a5200;
+    --amber-wash: #fbe9c3;
+    --red: #b93600;
+    --red-wash: #fde2d0;
+  }
+  @page {
+    margin: 16mm 15mm;
+  }
+  html,
+  body {
+    height: auto;
+    background: #fff;
+  }
+  .help-screen {
+    display: none !important;
+  }
+  .help-text {
+    font-size: 10.5pt;
+    line-height: 1.45;
+  }
+  .help-text section {
+    padding-top: 18pt;
+  }
+  .help-text h2,
+  .help-text h3 {
+    break-after: avoid;
+  }
+  .help-text figure,
+  .help-table tr,
+  .help-text .steps > li {
+    break-inside: avoid;
+  }
+  .help-table thead {
+    display: table-header-group;
+  }
+  .help-text figure {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+}
