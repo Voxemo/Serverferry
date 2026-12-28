@@ -365,7 +365,7 @@ export function ServerPanel({
                       <CopyButton text={() => server.host_fingerprint!} label="Copy the fingerprint" />
                     </p>
                     <p className="text-xs text-muted">
-                      The app refuses to connect when the server shows another key.{' '}
+                      If the server shows another key, only an administrator can accept it.{' '}
                       <TextButton onClick={() => setAsking('forget')}>Forget this key</TextButton>
                     </p>
                   </>
@@ -421,7 +421,11 @@ export function ServerPanel({
         >
           <p>
             Do this only when you know why the key changed: the server was reinstalled, replaced, or its SSH keys were
-            made again. The next person who connects has to confirm the new fingerprint.
+            made again. Whoever connects next then confirms the new fingerprint for everyone.
+          </p>
+          <p>
+            It is safer to connect to the server yourself, in this browser. The app shows both fingerprints, and you can
+            accept the new one there.
           </p>
           <p>
             If nobody can explain the change, do not forget the key. Someone may be answering in place of the server, and

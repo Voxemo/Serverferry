@@ -257,6 +257,7 @@ const FIELDS: Record<string, string> = {
   user: 'Database user',
   read_only: 'Read only',
   previous: 'Key before',
+  admin: 'Approved by',
   database: 'Database',
   repo: 'Repository',
   nickname: 'Whose',

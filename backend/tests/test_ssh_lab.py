@@ -269,10 +269,10 @@ async def test_dropped_connection_leaves_no_root_shell():
     await read_until(queue, b"sleep 4713", recent)
     await root.write(b"\r")
     await asyncio.sleep(0.5)
+    assert await leftovers(conn, "sleep 4713")
     conn._ssh.abort()
     await eventually(lambda: conn.state is S.closed and not conn.terminals)
     again, _ = await connect(PASSWORD_ONLY)
-    assert await leftovers(again, "sleep 4713")
     await asyncio.sleep(5)
     assert not await leftovers(again, "sleep 4713")
 
@@ -389,6 +389,30 @@ async def test_sudo_that_also_wants_a_code(lab_ctl, switch, asked):
     left = await docker("exec", "serverferry-lab-lab-otp-last-1", "sh", "-c",
                         "ls -d /run/serverferry-* 2>/dev/null; ps -eo args | grep '^sudo' || true")
     assert not left.strip()
+
+
+# Which pipes of the processes of one user somebody else with the same account could open
+REACHABLE = r"""for p in /proc/[0-9]*; do
+  for f in $p/fd/*; do case $(readlink "$f") in pipe:*) [ -w "$f" ] && echo "$(tr '\\0' ' ' <$p/cmdline)"; esac; done
+done 2>/dev/null | sort -u"""
+
+
+@pytest.mark.parametrize("switch", [None, "sudo-code", "sudo-code-first", "sudo-code-always"])
+async def test_nobody_else_with_this_account_reaches_the_root_shell(lab_ctl, switch):
+    """They would be root without knowing the code."""
+    if switch:
+        await lab_ctl(switch)
+    port, name = (CODE_LAST, "lab-otp-last") if switch else (PASSWORD_ONLY, "lab-password")
+    conn, _ = await connect(port)
+    assert conn.state is S.ready, conn.error
+    assert (await conn.runner.run("id -u")).stdout == "0\n"
+    command = None if switch else asyncio.create_task(conn.runner.run("sleep 5"))  # else its own channel is in between
+    await asyncio.sleep(1)
+    left = await docker("exec", "-u", "deploy", f"serverferry-lab-{name}-1", "sh", "-c", REACHABLE)
+    assert [line for line in left.splitlines() if "serverferry" in line or "sudo" in line] == []
+    if command:
+        assert (await command).exit_code == 0
+    conn.close()
 
 
 async def test_the_root_session_ends(lab_ctl):

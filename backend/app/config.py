@@ -18,6 +18,12 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     cookie_name: str = "serverferry_session"
 
+    @property
+    def session_cookie(self) -> str:
+        """With HTTPS browsers only take a `__Host-` cookie from this very host. So another site under the same domain cannot
+        give somebody a session that it knows, and then use the connections they open in it."""
+        return f"__Host-{self.cookie_name}" if self.cookie_secure else self.cookie_name
+
     login_failure_limit: int = 3
     login_failure_window_seconds: int = 600
     challenge_timeout_seconds: int = 60

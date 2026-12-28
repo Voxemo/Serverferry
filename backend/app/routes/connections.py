@@ -56,7 +56,7 @@ async def health() -> dict[str, str]:
 @router.get("/session", status_code=204)
 async def start_session(request: Request, response: Response) -> None:
     token = read_session(request.cookies) or secrets.token_urlsafe(32)
-    response.set_cookie(settings.cookie_name, token, httponly=True, samesite="strict", secure=settings.cookie_secure)
+    response.set_cookie(settings.session_cookie, token, httponly=True, samesite="strict", secure=settings.cookie_secure)
 
 
 @router.post("/activity", status_code=204)

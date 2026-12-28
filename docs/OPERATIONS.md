@@ -103,7 +103,7 @@ next login to that server.
   `/var/lib/serverferry/versions` (newest 20 per file) and deleted files in a trash folder, until someone empties it in the app.
 
 Names are typed by users, so they are not proof of identity. The SSH user and IP address are. With a shared SSH user,
-the app cannot tell people apart reliably. On Docker Desktop every visitor shows Docker's own IP; on a Linux server the
+the app cannot tell people apart reliably, and other programs of that user on the server can get at its root access. Personal SSH users are safer. On Docker Desktop every visitor shows Docker's own IP; on a Linux server the
 real one is shown.
 
 ## Common problems
@@ -117,7 +117,7 @@ real one is shown.
 | Name of a server not found, but it works from your PC | Containers use the server's DNS. Use the IP address |
 | Everything says "Docker login required" | Root on that server is logged out of the registry. The button opens a terminal with `docker login` ready |
 | Login paused | Too many failed logins for that server. Wait for the countdown |
-| Fingerprint changed | The server was reinstalled, or something is intercepting the connection. Check before accepting |
+| Fingerprint changed | The server was reinstalled, or something is intercepting the connection. Only an admin can accept it: find out why it changed, sign in to the admin panel, connect to the server in the same browser, compare and accept |
 | "sudo only works from a terminal" | `requiretty` is set in that server's sudoers |
 
 The full list is on the app's `/help` page.

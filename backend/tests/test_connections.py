@@ -57,8 +57,18 @@ async def test_session_cookie(client, monkeypatch):
         response = await other.get("/api/session")
     cookie = response.headers["set-cookie"].lower()
     assert all(part in cookie for part in ("httponly", "samesite=strict", "secure", "path=/"))
-    assert len(client.cookies[settings.cookie_name]) == 43
-    assert client.cookies[settings.cookie_name] != other.cookies[settings.cookie_name]
+    # What browsers demand of this prefix: without it a site next to this one could set the cookie.
+    assert cookie.startswith("__host-serverferry_session=")
+    assert "domain=" not in cookie
+    token = other.cookies["__Host-serverferry_session"]
+    async with httpx.AsyncClient(transport=client._transport, base_url="https://localhost") as fixed:
+        planted = await fixed.get("/api/connections", headers={"Cookie": f"serverferry_session={token}"})
+        assert planted.status_code == 401
+        own = await fixed.get("/api/connections", headers={"Cookie": f"__Host-serverferry_session={token}"})
+        assert own.status_code == 200
+    monkeypatch.setattr(settings, "cookie_secure", False)
+    assert len(client.cookies[settings.session_cookie]) == 43
+    assert client.cookies[settings.session_cookie] != token
     client.cookies.clear()
     response = await client.get("/api/connections")
     assert (response.status_code, response.json()["error"]["code"]) == (401, "invalid_request")
@@ -215,7 +225,7 @@ class Browser:
         await self.http.aclose()
 
     def ws(self, path, *, origin=None, cookie=True):
-        name = settings.cookie_name
+        name = settings.session_cookie
         headers = {"Cookie": f"{name}={self.http.cookies[name]}"} if cookie else {}
         return websockets.connect(f"ws://127.0.0.1:{self.port}{path}", additional_headers=headers,
                                   origin=origin or f"http://127.0.0.1:{self.port}")
@@ -246,7 +256,7 @@ async def test_websocket_refusals(browser):
         assert await close_code(ws) == 4403
     async with browser.ws("/ws/events", cookie=False) as ws:
         assert await close_code(ws) == 4401
-    rebound = {"Host": "evil.example", "Cookie": f"{settings.cookie_name}={browser.http.cookies[settings.cookie_name]}"}
+    rebound = {"Host": "evil.example", "Cookie": f"{settings.session_cookie}={browser.http.cookies[settings.session_cookie]}"}
     async with websockets.connect(f"ws://127.0.0.1:{browser.port}/ws/events", additional_headers=rebound,
                                   origin="http://evil.example") as ws:
         assert await close_code(ws) == 4403
@@ -295,7 +305,7 @@ async def test_slow_browser_is_disconnected(browser, monkeypatch):
     monkeypatch.setattr(events, "QUEUE_SIZE", 5)
     async with browser.ws("/ws/events") as ws:
         await receive(ws, "hello")
-        session_id = browser.http.cookies[settings.cookie_name]
+        session_id = browser.http.cookies[settings.session_cookie]
         for _ in range(20):
             events.hub.to_session(session_id, ServicesChangedEvent(connection_id="x"))
         assert await close_code(ws) == 1013
@@ -318,7 +328,7 @@ async def test_closing_the_last_tab_starts_the_grace_period(browser, monkeypatch
 async def test_what_counts_as_activity(browser):
     async with fake_server(Behaviour()) as port, browser.ws("/ws/events") as ws:
         conn = await connect(browser.http, port)
-        session = sessions._sessions[browser.http.cookies[settings.cookie_name]]
+        session = sessions._sessions[browser.http.cookies[settings.session_cookie]]
         await receive(ws, "connection.updated", lambda m: m["connection"]["idle_closes_at"])
         terminal = (await browser.http.post(f"/api/connections/{conn['id']}/terminals", json={"root": False})).json()
 

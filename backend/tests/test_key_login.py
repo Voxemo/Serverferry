@@ -77,12 +77,20 @@ async def test_wrong_sudo_password_is_sent_once():
         assert "right for SSH" not in conn.error.hint
 
 
-async def test_key_and_then_a_password():
-    b = key_server(after_key="password", key_only=False, password_method=True)
+@pytest.mark.parametrize("method", ["password", "keyboard-interactive"])
+async def test_key_and_then_a_password(method):
+    """What was typed as the password for sudo is never sent to log in, where it could be a wrong one."""
+    b = key_server(after_key=method, key_only=False, password_method=method == "password", sudo="password")
     async with fake_server(b) as port:
-        conn = await connect(port, password=PASSWORD)
-        assert conn.state is S.ready, conn.error
+        conn = await connect(port, password="only for sudo")
+        assert conn.state is S.awaiting_challenge, conn.error
+        assert (conn.prompt.stage, [f.prompt.strip(" :") for f in conn.prompt.fields]) == ("login", ["Password"])
+        assert "SSH password" in conn.prompt.instructions
+        assert b.logins == []
+        await answer(conn, PASSWORD)
         assert (b.logins, b.failures) == ([[PASSWORD]], 0)
+        assert b.sudo_passwords == ["only for sudo"]
+        assert conn.error.code is ErrorCode.sudo_wrong_password  # this server has one password for both
 
 
 async def test_key_and_then_a_code():
@@ -114,8 +122,11 @@ async def test_server_without_key_login():
     b = Behaviour()
     b.password_method = True
     async with fake_server(b) as port:
-        conn = await connect(port, password=PASSWORD)  # it is the password of the same user
-        assert conn.state is S.ready, conn.error
+        conn = await connect(port, password="only for sudo")
+        assert conn.state is S.awaiting_challenge, conn.error
+        assert b.logins == []
+        await answer(conn, PASSWORD)
+        assert b.logins == [[PASSWORD]]
 
 
 async def test_password_for_a_server_that_only_takes_keys():

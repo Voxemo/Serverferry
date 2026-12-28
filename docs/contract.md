@@ -10,14 +10,14 @@ C = `/api/connections/{cid}`, P = `C/projects/{pid}`
 | Method, path | Body -> result |
 |---|---|
 | GET /health | `{status, database}` |
-| GET /session | 204, sets the cookie. The UI calls it before anything else |
+| GET /session | 204, sets the cookie (`serverferry_session`, with `COOKIE_SECURE` `__Host-serverferry_session`). The UI calls it before anything else |
 | GET /instances | -> KnownInstance[] |
 | DELETE /instances/{host}/{port} | 204, forget it |
 | GET /connections | -> Connection[] |
-| POST /connections | ConnectRequest -> Connection (202). Same host+port+user already live in this browser: that one is returned. With `private_key`, `password` is for sudo and for servers that also want one. An unusable key is 400 `key_invalid` or `key_passphrase`, before the server is contacted |
+| POST /connections | ConnectRequest -> Connection (202). Same host+port+user already live in this browser: that one is returned. With `private_key`, `password` is only for sudo: if the login wants one too, that is asked with a challenge. An unusable key is 400 `key_invalid` or `key_passphrase`, before the server is contacted |
 | DELETE C | 204, closes SSH and drops the password. A private key is dropped as soon as the login is over |
 | POST C/challenge | ChallengeAnswer -> Connection. `prompt.stage` says who asks: `login` or `sudo` (after `sudo su`) |
-| POST C/host-key | HostKeyAnswer -> Connection |
+| POST C/host-key | HostKeyAnswer -> Connection. Accepting a changed key (`prompt.previous_fingerprint`) is 401 `admin_login_required`; the question stays open |
 | PATCH C/label | LabelRequest -> Connection |
 | POST C/crane | -> Capabilities. Installs crane; may take a minute |
 | GET C/projects | -> Project[] |
@@ -201,6 +201,7 @@ answers `admin_login_required` without it; login attempts limited per IP; Origin
 | PUT /admin/instances/{host}/{port} | AdminInstanceRequest -> AdminInstance (create or replace, sets registered) |
 | DELETE /admin/instances/{host}/{port} | 204; history is kept |
 | DELETE /admin/instances/{host}/{port}/host-key | 204, forget the fingerprint so the next login asks again |
+| POST /admin/connections/{cid}/host-key | HostKeyAnswer -> Connection. For a connection of this browser. The only way to accept a changed key |
 | GET /admin/mappings/found | -> FoundProject[]: what the compose files say, as last read on a Services page |
 | GET /admin/mappings | -> AdminMapping[] |
 | POST /admin/mappings | AdminMappingRequest -> AdminMapping |

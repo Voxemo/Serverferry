@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from app.config import settings
 from app.errors import AppError
+from app.routes.deps import Conn
 from app.schemas import (
     AdminDeploymentPage,
     AdminInstance,
@@ -21,9 +22,11 @@ from app.schemas import (
     AdminPasswordRequest,
     AdminSession,
     AuditPage,
+    Connection,
     DeployLog,
     ErrorCode,
     FoundProject,
+    HostKeyAnswer,
     RuntimeSettings,
     SshSessionPage,
     UsageReport,
@@ -185,6 +188,13 @@ async def delete_instance(host: str, port: Port, admin: SignedIn) -> None:
 @panel.delete("/instances/{host}/{port}/host-key", status_code=204)
 async def forget_host_key(host: str, port: Port, admin: SignedIn) -> None:
     await admin_data.forget_host_key(admin, host, port)
+
+
+@panel.post("/connections/{cid}/host-key")
+async def answer_changed_host_key(body: HostKeyAnswer, conn: Conn, admin: SignedIn) -> Connection:
+    """The same question as `POST C/host-key`, for the admin's own connection. Here a changed key can be accepted."""
+    conn.answer_host_key(body, admin.username)
+    return conn.to_schema()
 
 
 # --- mappings ---

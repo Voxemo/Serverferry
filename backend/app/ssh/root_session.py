@@ -70,6 +70,22 @@ read -r code <"$d/code"; exit ${code:-137}
 """
 
 
+# A shell of the login user must not keep the input of the root shell: whatever else runs as that user could write commands
+# into it through /proc, without knowing the code. So other sudo commands start with `exec`. Not this one: without a
+# terminal sudo remembers its answers for the parent process, which has to stay the same. It stays, but lets go of the input.
+# `&` makes everything below ignore Ctrl+C, unless env can undo that or bash has job control. A shell with neither
+# (busybox) keeps the input.
+BECOME_ROOT = """if env --default-signal=INT true 2>/dev/null; then reset="env --default-signal=INT,QUIT"
+elif [ -n "$BASH_VERSION" ]; then reset=; set -m
+else sudo -n su; exit
+fi
+exec 3<&0
+$reset sudo -n su <&3 3<&- &
+exec </dev/null >/dev/null 2>&1 3<&-
+wait $!
+"""
+
+
 def answers_refused() -> AppError:
     return AppError(ErrorCode.sudo_wrong_password, "sudo did not accept your password or code.",
                     hint="Nothing was tried twice. A code works once, so if you used it to log in, wait for the next one. "
@@ -112,7 +128,7 @@ class SudoDialog:
         """`sudo -v`, which says clearly when all questions are answered. The process returned waits for `go` and
         then becomes root in the same place, where sudo normally still knows the answers."""
         prompt, ready = _token(), _token()
-        script = f"sudo -k; sudo -S -v && echo {ready.decode()} >&2 && read -r go && sudo -n su"
+        script = f"sudo -k; sudo -S -v && echo {ready.decode()} >&2 && read -r go || exit\n{BECOME_ROOT}"
         proc = await self._start(prompt, f"sh -c {quote(script)}")
         try:
             await self._talk(proc, prompt, ready=ready + b"\n")
@@ -137,7 +153,7 @@ class SudoDialog:
     async def _start(self, prompt: bytes, command: str) -> asyncssh.SSHClientProcess:
         # Unlike -p, SUDO_PROMPT only replaces questions for the password, so others keep their own text. sudo writes
         # whose password it wants for %p: root's with `Defaults targetpw` (normal on SUSE) or `rootpw`.
-        return await open_process(self._conn, f"env LC_ALL=C SUDO_PROMPT={prompt.decode()}-%p: {command}", encoding=None)
+        return await open_process(self._conn, f"exec env LC_ALL=C SUDO_PROMPT={prompt.decode()}-%p: {command}", encoding=None)
 
     async def _talk(self, proc: asyncssh.SSHClientProcess, prompt: bytes, *, ready: bytes | None = None,
                     answers: int = 0, note: str | None = None) -> None:

@@ -155,6 +155,7 @@ class InstanceConnection:
         self._password: SecretStr | None = request.password if request.password.get_secret_value() else None
         self._key = key
         self._answer: asyncio.Future | None = None
+        self._approved_by: str | None = None  # the admin who accepted a changed host key
         self._after_answer = ConnectionState.connecting
         self._ssh: asyncssh.SSHClientConnection | None = None
         self._runner: RootRunner | None = None
@@ -322,8 +323,10 @@ class InstanceConnection:
             await audit.record(self, action, self.host, "denied", **detail)
             raise AppError(ErrorCode.host_key_rejected, "You did not accept the server's fingerprint.",
                            hint="Nothing was sent to the server. Ask an administrator if you are unsure.")
-        await hostkeys.store(self.ip, self.port, key, self.nickname or self.username)
-        await audit.record(self, action, self.host, **detail)
+        if not await hostkeys.store(self.ip, self.port, key, self._approved_by or self.nickname or self.username, previous):
+            raise AppError(ErrorCode.host_key_rejected, "Someone else confirmed another fingerprint for this server meanwhile.",
+                           hint="Nothing was sent to the server. Connect again to compare it.")
+        await audit.record(self, action, self.host, **detail | ({"admin": self._approved_by} if self._approved_by else {}))
         return key
 
     def _handshake_failed(self, exc: Exception | None) -> AppError:
@@ -335,7 +338,9 @@ class InstanceConnection:
     async def _handshake(self, key: asyncssh.SSHKey) -> asyncssh.SSHClientConnection:
         async with coordinator.handshake(self.host_key):
             sock = await self._open_socket()
-            client = AuthClient(self._password_text, self._ask_challenge, self._lost, self._key)
+            # With a key, the password was given for sudo. The login must not use it: it may be another one, and then this
+            # would be a failed login.
+            client = AuthClient(None if self._key else self._password_text, self._ask_challenge, self._lost, self._key)
             login = asyncio.ensure_future(asyncssh.connect(
                 sock=sock, client_factory=lambda: client, username=self.username, known_hosts=([key], [], []),
                 config=None, client_keys=None, agent_path=None, gss_host=None,
@@ -421,8 +426,13 @@ class InstanceConnection:
             raise AppError(ErrorCode.invalid_request, f"The server asked {len(prompt.fields)} question(s).")
         self._resolve([a.get_secret_value() for a in answer.answers])
 
-    def answer_host_key(self, answer: HostKeyAnswer) -> None:
-        self._expect(HostKeyPrompt, answer.prompt_id)
+    def answer_host_key(self, answer: HostKeyAnswer, admin: str | None = None) -> None:
+        """The stored key counts for everyone who uses this app, so only an admin may replace it."""
+        prompt = self._expect(HostKeyPrompt, answer.prompt_id)
+        if answer.accept and prompt.previous_fingerprint and not admin:
+            raise AppError(ErrorCode.admin_login_required, "Only an administrator can trust a changed fingerprint.",
+                           hint="It would count for everyone who uses this app. Ask an administrator to look at it.")
+        self._approved_by = admin
         self._resolve(answer.accept)
 
     def _expect(self, kind: type, prompt_id: str):

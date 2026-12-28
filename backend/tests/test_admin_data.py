@@ -6,12 +6,14 @@ import json
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
+import asyncssh
 import pytest
 from fake_server import PASSWORD, Behaviour, fake_server
 from pydantic import SecretStr
 from services_fixtures import SECRET, make_state
 from sqlalchemy import event, select
-from test_connections import connect
+from test_connections import body as connect_body
+from test_connections import connect, wait_for
 
 from app.config import settings
 from app.db import Db, engine
@@ -406,6 +408,33 @@ async def test_open_connections_show_the_new_details(admin):
         [conn] = (await admin.get("/api/connections")).json()
         assert (conn["state"], conn["label"], conn["location"]) == ("ready", "Lab", "Desk")  # not closed
         assert (conn["default_project_dir"], conn["default_env_path"]) == ("/srv/app", "/srv/x.env")
+
+
+async def test_only_an_admin_replaces_a_host_key(admin):
+    async with fake_server(Behaviour()) as port:
+        await connect(admin, port)
+    new = asyncssh.generate_private_key("ssh-ed25519")
+    b = Behaviour()
+    async with fake_server(b, key=new, port=port):
+        response = await admin.post("/api/connections", json=connect_body(port, username="john"))
+        cid = response.json()["id"]
+        prompt = (await wait_for(admin, cid, "awaiting_host_key"))["prompt"]
+        assert prompt["previous_fingerprint"] and prompt["fingerprint"] == new.get_fingerprint()
+        yes = {"prompt_id": prompt["id"], "accept": True}
+
+        assert error(await admin.post(f"/api/connections/{cid}/host-key", json=yes)) == (401, "admin_login_required")
+        signed_in = admin.cookies.get("serverferry_admin", path="/api/admin")
+        admin.cookies.delete("serverferry_admin", domain="localhost.local", path="/api/admin")
+        assert error(await admin.post(f"/api/admin/connections/{cid}/host-key", json=yes)) == (401, "admin_login_required")
+        assert (await wait_for(admin, cid, "awaiting_host_key"))["prompt"] == prompt
+        assert not b.logins
+
+        admin.cookies.set("serverferry_admin", signed_in, domain="localhost.local", path="/api/admin")
+        response = await admin.post(f"/api/admin/connections/{cid}/host-key", json=yes)
+        assert response.status_code == 200, response.text
+        await wait_for(admin, cid, "ready")
+    changed = await last_audit("host_key.changed")
+    assert (changed.result, changed.detail["admin"], changed.detail["fingerprint"]) == ("ok", "admin", new.get_fingerprint())
 
 
 # --- mappings ---

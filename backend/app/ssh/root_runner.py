@@ -215,11 +215,11 @@ class RootRunner:
             return await self.session.start(PRELUDE + script), bytearray(), bytearray()
         marker, ready = _marker(), _marker()
         out, err, said = bytearray(), bytearray(), bytearray()
-        command = {
-            Sudo.not_needed: "sh",
+        command = {  # `exec`: see BECOME_ROOT
+            Sudo.not_needed: "exec sh",
             # -n: if a password is suddenly required, fail instead of reading the script as a password.
-            Sudo.no_password: "env LC_ALL=C sudo -k -n su",
-            Sudo.password: f"env LC_ALL=C sudo -k -S -p {marker.decode()} su",
+            Sudo.no_password: "exec env LC_ALL=C sudo -k -n su",
+            Sudo.password: f"exec env LC_ALL=C sudo -k -S -p {marker.decode()} su",
         }[self.sudo]
         announce = f"printf '\\n%s\\n' {ready.decode()}"
         line = f"{announce}; {announce} >&2; exec sh -c {quote(PRELUDE + script)}\n".encode()

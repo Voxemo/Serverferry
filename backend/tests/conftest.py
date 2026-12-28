@@ -1,5 +1,5 @@
 """Shared fixtures. Tests that use the `database` fixture (directly or through `client`) need Postgres
-on 127.0.0.1:5440 and get a database of their own, dropped afterwards."""
+on 127.0.0.1 (POSTGRES_PORT, normally 5440) and get a database of their own, dropped afterwards."""
 
 import asyncio
 import os
@@ -15,15 +15,16 @@ import pytest
 ROOT = Path(__file__).parent.parent.parent
 
 
-def _postgres_password() -> str:
+def _setting(name: str, default: str) -> str:
+    """As `docker compose` reads it: the shell first, then .env."""
     env = ROOT / ".env"
-    for line in env.read_text(encoding="utf-8").splitlines() if env.exists() else []:
-        if line.startswith("POSTGRES_PASSWORD="):
-            return line.partition("=")[2].strip()
-    return "change-me"
+    lines = env.read_text(encoding="utf-8").splitlines() if env.exists() else []
+    found = [line.partition("=")[2].strip() for line in lines if line.startswith(f"{name}=")]
+    return os.environ.get(name) or (found[-1] if found else "") or default
 
 
-SERVER = {"host": "127.0.0.1", "port": 5440, "user": "serverferry", "password": _postgres_password()}
+SERVER = {"host": "127.0.0.1", "port": int(_setting("POSTGRES_PORT", "5440")), "user": "serverferry",
+          "password": _setting("POSTGRES_PASSWORD", "change-me")}
 TEST_DB = f"serverferry_test_{os.getpid()}"
 # Before anything imports app.config. An outer DATABASE_URL never applies: tests delete data.
 os.environ["DATABASE_URL"] = "postgresql+asyncpg://{user}:{password}@{host}:{port}/".format(**SERVER) + TEST_DB

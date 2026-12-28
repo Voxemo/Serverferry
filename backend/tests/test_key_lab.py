@@ -116,13 +116,13 @@ async def test_sudo_password_is_asked_once_and_serves_everything(key_login):
 async def test_key_then_password(key_login):
     await key_login(PASSWORD_ONLY, "login-key-more")
     conn, asked = await connect(PASSWORD_ONLY, password=LAB_PASSWORD)
-    assert (conn.state, asked) == (S.ready, []), conn.error
+    assert (conn.state, asked) == (S.ready, [("login", "Password")]), conn.error
 
 
 async def test_key_then_code_and_password(key_login):
     await key_login(CODE_FIRST, "login-key-more")
     conn, asked = await connect(CODE_FIRST, password=LAB_PASSWORD)
-    assert (conn.state, asked) == (S.ready, [("login", "Verification code: ")]), conn.error
+    assert (conn.state, asked) == (S.ready, [("login", "Verification code: "), ("login", "Password: ")]), conn.error
 
 
 async def test_wrong_key_and_wrong_method(key_login):

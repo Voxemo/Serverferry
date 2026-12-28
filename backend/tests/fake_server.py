@@ -125,7 +125,7 @@ async def _process(b: Behaviour, process: asyncssh.SSHServerProcess) -> None:
     if command == "id -u":
         process.stdout.write(b"0\n" if b.sudo == "root" else b"1000\n")
         return process.exit(0)
-    if command == "sh" and b.sudo == "root":
+    if command == "exec sh" and b.sudo == "root":
         return await _shell(b, process)
     if "-n su" in command and "SUDO_PROMPT" not in command:
         if b.sudo == "nopasswd":

@@ -172,13 +172,14 @@ sequenceDiagram
    switched afterwards. Loopback and link-local are refused unless listed explicitly. The admin's rules apply (disabled server,
    registered servers only).
 2. **Host key**: known key -> pinned. Unknown -> fetched in a separate handshake, shown to the user, stored, then pinned. asyncssh
-   validates host keys synchronously and cannot wait for a person, hence two handshakes. Changed -> loud warning, needs acceptance.
+   validates host keys synchronously and cannot wait for a person, hence two handshakes. Changed -> loud warning, and
+   only an admin can accept it, because a stored key counts for everyone. If two people answer about different keys, the second is refused.
 3. **Login** (`ssh/auth_client.py`): the key if there is one, then keyboard-interactive, then password. The password is sent once, and only to a prompt
    recognised as a password prompt. Anything else (one-time code, combined, unknown) becomes a question in the browser, 60 s.
    A second round of questions means the first was wrong, so the attempt ends there.
    Keys (`ssh/private_key.py`) are read before anything is sent, so a wrong passphrase costs no failed login. A key is offered once.
-   If it is refused, nothing else is tried, because the password that came with it is meant for sudo. Servers that want a key and
-   then a password or code work too. The key is dropped as soon as the login is over.
+   If it is refused, nothing else is tried. The password that came with a key is meant for sudo and never used to log in: a server
+   that wants a key and then a password or code asks the user. The key is dropped as soon as the login is over.
 4. **Root** (`ssh/root_runner.py`): finds out once whether sudo is needed and what it asks for, and checks the password.
 5. **Probe**: Docker, Compose, buildx, crane, skopeo, architecture.
 6. **Ready**: `sessions.on_ready` callbacks run. The deploy service uses this to pick up unfinished jobs.
@@ -225,7 +226,9 @@ printf ready-marker; exec sh -c '<script>'
   exact. A terminal gets a channel with a PTY that root takes over with `setsid -c`. Jobs start with a double `setsid`, not `&`,
   because `&` makes a shell's children ignore Ctrl+C. If the root shell ends, the connection is closed: only the user can log in again.
 - The pipes belong to the login user, have unguessable names and are deleted once open. Scripts go only through the root shell's own
-  stdin. The password is forgotten as soon as this session is open.
+  stdin. No shell of the login user may keep that stdin: any other process of the same user could open it in `/proc` and write
+  commands as root. So sudo is started with `exec`, except after `sudo -v`, where sudo only remembers the answers for the same parent
+  process. There the parent stays and closes its own copy (`BECOME_ROOT`; not possible with busybox). The password is forgotten as soon as this session is open.
 - **Whose password sudo wants**: `SUDO_PROMPT` contains `%p`, which sudo replaces with that user. If it is root (`targetpw`, normal on
   SUSE, or `rootpw`) and the app only has the login password, that is not sent. The user is asked for the password of root.
 - **sudo-rs** (Ubuntu since 25.10) ignores `SUDO_PROMPT` and `%p`, wraps `-p` in `[sudo: ...] Password: `, prints stars while a password goes
@@ -434,7 +437,8 @@ Models in `app/models.py`, migrations in `backend/migrations/versions`, applied 
 **Threats considered**: other websites acting through a user's browser, one user reaching another's connection, input reaching the
 root shell, secrets leaking into storage or output, the app being used to probe the network.
 
-- Cookies `HttpOnly`, `SameSite=Strict`, `Secure` in production. Origin checked on every change and WebSocket.
+- Cookies `HttpOnly`, `SameSite=Strict`, `Secure` in production. There the session cookie is also named `__Host-...`, so that another
+  site under the same domain cannot plant one it knows. Origin checked on every change and WebSocket.
 - The `Host` header must be an IP address, localhost or a name in `SITE_HOST`. This stops DNS rebinding, where a hostile site points
   its own name at this app.
 - Addresses are reduced to one spelling (`::ffff:10.0.0.5` is `10.0.0.5`) before any rule or lock uses them.
@@ -449,7 +453,14 @@ Container logs, terminals and the Files and Git tabs are shown as they are: whoe
 So `.env` is shown in full in the Files tab, by the owner's decision. Contents still never reach the database, logs, audit or errors.
 
 **Accepted risks**: anyone on the VPN can open the page and try to log in to an allowed server. Names are self-declared. A connected
-user is root on that server, exactly as with SSH. Passwords stay in memory while connected.
+user is root on that server, exactly as with SSH. Passwords stay in memory while connected. The first person to connect to a server
+confirms its fingerprint for everyone.
+
+Another program that already runs under the same login user on a server is not kept out: it can wait for the moment of the login, change
+that user's `.bashrc`, or read what a running command prints where sudo asks for a code (the pipes in section 6). The same is true of
+`sudo su` in any terminal. So give people their own SSH users instead of a shared one that also runs programs.
+
+Caddy talks to the backend over plain HTTP, but only inside the Docker network of this app on one machine.
 
 ## 14. Frontend
 

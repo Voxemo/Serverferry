@@ -2,7 +2,7 @@ import { ApiError } from './api'
 import type * as A from './admin-types'
 import { forget } from './resource'
 import { createStore } from './store'
-import type { DeployLog, ErrorInfo } from './types'
+import type { Connection, DeployLog, ErrorInfo } from './types'
 
 type Query = Record<string, string | number | boolean | null | undefined>
 
@@ -84,6 +84,9 @@ export const adminApi = {
     call<A.AdminInstance>('PUT', at(host, port), body),
   removeInstance: (host: string, port: number) => call<void>('DELETE', at(host, port)),
   forgetHostKey: (host: string, port: number) => call<void>('DELETE', `${at(host, port)}/host-key`),
+  /** The only way to accept a changed key. */
+  trustChangedKey: (cid: string, prompt_id: string) =>
+    call<Connection>('POST', `/connections/${e(cid)}/host-key`, { prompt_id, accept: true }),
 
   foundMappings: () => call<A.FoundProject[]>('GET', '/mappings/found'),
   mappings: () => call<A.AdminMapping[]>('GET', '/mappings'),

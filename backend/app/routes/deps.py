@@ -12,7 +12,7 @@ SESSION_TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
 
 
 def read_session(cookies: dict[str, str]) -> str | None:
-    token = cookies.get(settings.cookie_name, "")
+    token = cookies.get(settings.session_cookie, "")
     return token if SESSION_TOKEN.fullmatch(token) else None
 
 

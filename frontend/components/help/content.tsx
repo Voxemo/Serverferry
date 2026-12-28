@@ -217,7 +217,7 @@ export const GUIDE: HelpGroup[] = [
               </li>
               <li>
                 <B>Password for sudo:</B> the password that <C>sudo su</C> asks for on this server. Leave it empty if there is
-                none, as on most cloud servers. If it is needed after all, the app asks you.
+                none, as on most cloud servers. If it is needed after all, the app asks you. It is never used to log in.
               </li>
               <li>
                 Press <B>{UI.connect}</B>.
@@ -1478,8 +1478,12 @@ export const GUIDE: HelpGroup[] = [
             <Shell>{'for f in /etc/ssh/ssh_host_*_key.pub; do ssh-keygen -lf $f; done'}</Shell>
             <p>
               <B>If the app says that a fingerprint has changed, stop.</B> Usually the server was reinstalled, and someone knows
-              about it. If nobody does, press <B>{UI.stopConnecting}</B> and tell whoever manages the server. Your password or
-              key has not been sent yet.
+              about it. Press <B>{UI.stopConnecting}</B> and tell an administrator. Only they can accept the new fingerprint,
+              because that counts for everyone. Your password or key has not been sent yet.
+            </p>
+            <p>
+              <B>You are the administrator?</B> Find out why it changed. Sign in to the admin panel, connect to the server in the
+              same browser, compare the new fingerprint, then press <B>{UI.trustNew}</B>.
             </p>
           </>
         ),
@@ -1555,7 +1559,7 @@ export const GUIDE: HelpGroup[] = [
                 [
                   '… now presents a different key.',
                   <>
-                    Do not trust it before you know why. <A to="security">About fingerprints</A>
+                    Stop, and tell an administrator. Only they can accept it. <A to="security">About fingerprints</A>
                   </>,
                 ],
                 ['Type your name, so teammates know who is deploying.', 'Fill in Your name. An administrator has made it required.'],

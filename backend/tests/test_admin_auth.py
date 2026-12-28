@@ -90,7 +90,7 @@ async def test_every_route_but_login_needs_the_cookie(client):
     assert served == {(method, f"/api{path}") for method, path in routes}, "a route outside the protected router"
 
     uuid = "00000000-0000-0000-0000-000000000000"
-    values = {"session_id": uuid, "deployment_id": uuid, "host": "h", "port": "22", "mapping_id": "1"}
+    values = {"session_id": uuid, "deployment_id": uuid, "host": "h", "port": "22", "mapping_id": "1", "cid": "x"}
     for cookie in (None, "guess", "x" * 43):
         client.cookies.clear()
         if cookie:

@@ -223,7 +223,7 @@ export function ConnectForm({
         autoComplete="current-password"
         note={
           withKey
-            ? 'Kept in memory until you disconnect. Never saved. Leave it empty if sudo su asks for none. If it does ask, the app asks you.'
+            ? 'Kept in memory until you disconnect. Never saved. Only used for sudo su, not to log in. Leave it empty if sudo su asks for none.'
             : 'Kept in memory until you disconnect. Never saved. Leave it empty to be asked for each password, for example if the code goes right after it.'
         }
       />

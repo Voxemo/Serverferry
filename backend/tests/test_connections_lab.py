@@ -29,7 +29,7 @@ async def ready(browser, port=PASSWORD_ONLY):  # noqa: F811
         await browser.http.post(f"/api/connections/{found['id']}/challenge", json=code)
         found = await wait_for(browser.http, found["id"], "ready", "failed", "awaiting_challenge")
     assert found["state"] == "ready", found
-    return sessions.get(browser.http.cookies[settings.cookie_name], found["id"])
+    return sessions.get(browser.http.cookies[settings.session_cookie], found["id"])
 
 
 async def read_until(ws, wanted):

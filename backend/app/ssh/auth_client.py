@@ -8,6 +8,8 @@ import asyncssh
 from app.errors import AppError
 from app.schemas import ChallengeField, ErrorCode
 
+BESIDES_KEY = "To log in, this server wants your SSH password too. It is not always the one for sudo."
+
 Ask = Callable[[str | None, list[ChallengeField]], Awaitable[list[str]]]
 
 _WHO = r"(?:unix|linux|ldap|ad|active directory|domain|windows|kerberos|sso|account|login|user|ssh|system|network)"
@@ -34,10 +36,11 @@ class AuthClient(asyncssh.SSHClient):
     for a method again after answering something means it was rejected. Then we stop: trying further
     would only add failed logins, which fail2ban counts."""
 
-    def __init__(self, password: Callable[[], str | None], ask: Ask, on_lost: Callable[[Exception | None], None],
+    def __init__(self, password: Callable[[], str | None] | None, ask: Ask, on_lost: Callable[[Exception | None], None],
                  key: asyncssh.SSHKey | None = None):
-        self._password: Callable[[], str | None] | None = password
+        self._password = password  # None: there is one, but it is not for this
         self._key = key
+        self._with_key = key is not None
         self._ask = ask
         self._on_lost = on_lost
         self._methods_seen: set[str] = set()
@@ -91,7 +94,8 @@ class AuthClient(asyncssh.SSHClient):
             return None
         password = self._take_password()
         if password is None:
-            answers = await self._ask_user(None, [ChallengeField(prompt="Password", echo=False)])
+            answers = await self._ask_user(BESIDES_KEY if self._with_key else None,
+                                           [ChallengeField(prompt="Password", echo=False)])
             if answers is None:
                 return None
             password = answers[0]
@@ -120,6 +124,8 @@ class AuthClient(asyncssh.SSHClient):
         open_fields = [i for i, answer in enumerate(answers) if answer is None]
         if open_fields:
             fields = [ChallengeField(prompt=prompts[i][0], echo=prompts[i][1]) for i in open_fields]
+            if self._with_key and any(is_password_prompt(field.prompt, field.echo, context) for field in fields):
+                context = f"{context}\n{BESIDES_KEY}".strip()
             given = await self._ask_user(context or None, fields)
             if given is None:
                 return None

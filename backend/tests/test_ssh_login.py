@@ -26,6 +26,7 @@ from app.schemas import (
 )
 from app.services import access_log, audit
 from app.services.runtime import runtime
+from app.ssh import hostkeys
 from app.ssh.container_shell import ContainerCommand
 from app.ssh.root_session import open_process
 from app.ssh.session_manager import sessions
@@ -227,14 +228,49 @@ async def test_host_key_is_shown_once_and_a_change_is_flagged():
             await settle(conn)
             assert conn.error.code is ErrorCode.host_key_rejected
             assert not b.logins
-            conn = await connect(port, session=f"browser-{key_type}")
+            conn = await connect(port, trust=False, session=f"browser-{key_type}")
+            yes = HostKeyAnswer(prompt_id=conn.prompt.id, accept=True)
+            with pytest.raises(AppError) as error:  # it would count for everyone
+                conn.answer_host_key(yes)
+            assert error.value.info.code is ErrorCode.admin_login_required
+            assert (conn.state, conn.prompt.previous_fingerprint) == (S.awaiting_host_key, old)  # an admin still can
+            assert not b.logins
+            conn.answer_host_key(yes, "boss")
+            await settle(conn)
             assert conn.state is S.ready
             async with Db() as db:
-                old = (await db.get(HostKey, ("127.0.0.1", port))).fingerprint
+                row = await db.get(HostKey, ("127.0.0.1", port))
+                assert row.accepted_by == "boss"
+                old = row.fingerprint
     actions = await audit_actions()
     assert ("host_key.accepted", "ok") in actions
     assert ("host_key.changed", "denied") in actions
     assert ("host_key.changed", "ok") in actions
+
+
+async def test_two_answers_about_different_keys():
+    """Both people see the first question. The second answer must not replace what the first one trusted."""
+    b = Behaviour()
+    async with fake_server(b) as port:
+        first, second = [await connect(port, trust=False, session=f"browser-{n}") for n in (1, 2)]
+        assert first.prompt.previous_fingerprint is second.prompt.previous_fingerprint is None
+        other = asyncssh.generate_private_key("ssh-ed25519")
+        await hostkeys.store("127.0.0.1", port, other, "somebody")
+        second.answer_host_key(HostKeyAnswer(prompt_id=second.prompt.id, accept=True))
+        await settle(second)
+        assert (second.state, second.error.code) == (S.failed, ErrorCode.host_key_rejected)
+        assert not b.logins
+        assert (await hostkeys.stored("127.0.0.1", port)).fingerprint == other.get_fingerprint()
+
+
+async def test_two_answers_about_the_same_key():
+    b = Behaviour()
+    async with fake_server(b) as port:
+        both = [await connect(port, trust=False, session=f"browser-{n}") for n in (1, 2)]
+        for conn in both:
+            conn.answer_host_key(HostKeyAnswer(prompt_id=conn.prompt.id, accept=True))
+            await settle(conn)
+            assert conn.state is S.ready, conn.error
 
 
 async def test_not_an_ssh_port():
