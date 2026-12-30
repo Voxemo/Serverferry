@@ -7,6 +7,7 @@ import { cx } from '@/lib/cx'
 import { capital, isRunning, serverName, VERBS } from '@/lib/format'
 import { href, serverKey, useRoute } from '@/lib/route'
 import type { Connection } from '@/lib/types'
+import { ProfileDialog } from '../auth/profile-dialog'
 import { IconButton } from '../ui/button'
 import { CloseIcon, MenuIcon } from '../ui/icons'
 import { Mark, Working, type Tone } from '../ui/status'
@@ -44,7 +45,9 @@ export function Rail({
 }) {
   const connections = app.use((state) => state.connections)
   const deployments = app.use((state) => state.deployments)
+  const user = app.use((state) => state.user)
   const connecting = useRoute().server === null
+  const [profile, setProfile] = useState(false)
 
   return (
     <nav aria-label="Servers" className={cx('side flex shrink-0 flex-col', className)}>
@@ -108,7 +111,23 @@ export function Rail({
           Connect a server
         </a>
       </div>
-      <ShellLinks className="mt-auto px-4 pb-3" />
+      {user && (
+        <div className="mt-auto border-t px-2 pt-2">
+          <button
+            type="button"
+            onClick={() => setProfile(true)}
+            className="flex w-full items-center justify-between gap-2 rounded px-2 py-1.5 text-left hover:bg-hover"
+          >
+            <span className="min-w-0">
+              <span className="block truncate font-medium">{user.display_name || user.user_id}</span>
+              <span className="block truncate font-mono text-xs text-muted">{user.user_id}</span>
+            </span>
+            <span className="shrink-0 text-xs text-muted">Profile</span>
+          </button>
+        </div>
+      )}
+      <ShellLinks className={cx('px-4 pb-3', user ? 'pt-1' : 'mt-auto')} />
+      {profile && <ProfileDialog onClose={() => setProfile(false)} />}
     </nav>
   )
 }

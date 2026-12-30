@@ -76,16 +76,19 @@ async def database(_test_database):
 @pytest.fixture
 async def fresh_state(monkeypatch):
     """No connections, locks or login failures left over from another test."""
-    from app.services import access_log
+    from app.services import access_log, admin_auth, user_auth
     from app.services.runtime import runtime
     from app.ssh.coordinator import coordinator
     from app.ssh.session_manager import sessions
 
     monkeypatch.setattr("app.ssh.session_manager.SWEEP_SECONDS", 0.1)
     monkeypatch.setattr(runtime, "_stored", {})
+    monkeypatch.setattr(user_auth.users, "_by_key", {})
+    monkeypatch.setattr(user_auth.users, "limiter", admin_auth.LoginLimiter("sign-ins"))
     callbacks, sessions.on_ready = sessions.on_ready, []
     yield sessions
     await sessions.close_all()
+    user_auth.users.clear()
     coordinator._hosts.clear()
     coordinator._locks.clear()
     coordinator.active.clear()
@@ -94,13 +97,29 @@ async def fresh_state(monkeypatch):
 
 
 @pytest.fixture
-async def client(database, fresh_state):
-    """HTTP client with a browser session."""
+async def client(database, fresh_state, monkeypatch):
+    """HTTP client signed in as a test user."""
+    from app.db import Db
     from app.main import app
+    from app.models import UserAccount
+    from app.services import admin_auth
+
+    monkeypatch.setattr(admin_auth, "SCRYPT_N", 2**10)
+    monkeypatch.setattr(admin_auth, "NOBODY", admin_auth.hash_password("nobody"))
+    async with Db() as db, db.begin():
+        db.add(UserAccount(
+            user_id="tester",
+            display_name="Test User",
+            password_hash=admin_auth.hash_password("test-user-password-42"),
+            must_change_password=False,
+            enabled=True,
+        ))
 
     transport = httpx.ASGITransport(app, raise_app_exceptions=False)
     async with httpx.AsyncClient(transport=transport, base_url="http://localhost",
                                  headers={"Origin": "http://localhost"}) as c:
+        res = await c.post("/api/auth/login", json={"user_id": "tester", "password": "test-user-password-42"})
+        assert res.status_code == 200
         assert (await c.get("/api/session")).status_code == 204
         yield c
 

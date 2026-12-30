@@ -6,6 +6,7 @@ from fastapi import Depends, Request
 from app.config import settings
 from app.errors import AppError
 from app.schemas import ErrorCode, Project
+from app.services.user_auth import SignedInUser, users
 from app.ssh.session_manager import InstanceConnection, sessions
 
 SESSION_TOKEN = re.compile(r"[A-Za-z0-9_-]{43}")
@@ -16,14 +17,19 @@ def read_session(cookies: dict[str, str]) -> str | None:
     return token if SESSION_TOKEN.fullmatch(token) else None
 
 
-def _session_id(request: Request) -> str:
-    if session_id := read_session(request.cookies):
-        if request.method not in ("GET", "HEAD"):  # polling does not keep connections open
-            sessions.touch(session_id)
-        return session_id
-    error = AppError(ErrorCode.invalid_request, "This browser has no session yet.", hint="Reload the page.")
-    error.status = 401
-    raise error
+async def _auth_user(request: Request) -> SignedInUser:
+    source_ip = request.client.host if request.client else None
+    user = await users.get(read_session(request.cookies), source_ip)
+    if request.method not in ("GET", "HEAD"):  # polling does not keep connections open
+        sessions.touch(user.session_id)
+    return user
+
+
+AuthUser = Annotated[SignedInUser, Depends(_auth_user)]
+
+
+def _session_id(user: AuthUser) -> str:
+    return user.session_id
 
 
 SessionId = Annotated[str, Depends(_session_id)]

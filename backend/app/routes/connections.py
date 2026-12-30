@@ -1,6 +1,5 @@
 import asyncio
 import logging
-import secrets
 from collections.abc import AsyncIterator, Iterable
 from datetime import UTC, datetime
 from typing import Literal
@@ -10,11 +9,10 @@ from sqlalchemy import or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from starlette.types import Receive, Scope, Send
 
-from app.config import settings
 from app.db import Db
 from app.errors import AppError
 from app.models import Instance
-from app.routes.deps import Conn, SessionId, read_session
+from app.routes.deps import AuthUser, Conn, SessionId
 from app.schemas import (
     ChallengeAnswer,
     Connection,
@@ -54,9 +52,8 @@ async def health() -> dict[str, str]:
 
 
 @router.get("/session", status_code=204)
-async def start_session(request: Request, response: Response) -> None:
-    token = read_session(request.cookies) or secrets.token_urlsafe(32)
-    response.set_cookie(settings.session_cookie, token, httponly=True, samesite="strict", secure=settings.cookie_secure)
+async def start_session(_: SessionId) -> None:
+    """Checks that the user's session is still valid."""
 
 
 @router.post("/activity", status_code=204)
@@ -99,9 +96,11 @@ async def list_connections(session_id: SessionId) -> list[Connection]:
 
 
 @router.post("/connections", status_code=202)
-async def connect(body: ConnectRequest, request: Request, session_id: SessionId) -> Connection:
+async def connect(body: ConnectRequest, request: Request, user: AuthUser) -> Connection:
     source_ip = request.client.host if request.client else None
-    return (await sessions.connect(session_id, body, source_ip, request.headers.get("user-agent"))).to_schema()
+    # Tie history to the signed-in account so users cannot impersonate teammates.
+    trusted = body.model_copy(update={"nickname": user.label})
+    return (await sessions.connect(user.session_id, trusted, source_ip, request.headers.get("user-agent"))).to_schema()
 
 
 @router.delete("/connections/{cid}", status_code=204)

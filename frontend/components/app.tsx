@@ -4,6 +4,8 @@ import { useEffect } from 'react'
 import { app, boot, start } from '@/lib/app'
 import { serverName } from '@/lib/format'
 import { findConnection, navigate, serverKey, useRoute } from '@/lib/route'
+import { ForcePasswordChange } from './auth/change-password'
+import { LoginScreen } from './auth/login-screen'
 import { ConnectPage } from './connect/connect-page'
 import { ConnectionPending } from './connect/connection-pending'
 import { KeptText } from './files/kept-text'
@@ -18,6 +20,7 @@ import { Working } from './ui/status'
 export function App() {
   const state = app.use((current) => current.boot)
   const bootError = app.use((current) => current.bootError)
+  const user = app.use((current) => current.user)
   const announcement = app.use((current) => current.announcement)
 
   useEffect(() => void start(), [])
@@ -25,7 +28,13 @@ export function App() {
   return (
     <>
       {state === 'ready' ? (
-        <Console />
+        !user ? (
+          <LoginScreen />
+        ) : user.must_change_password ? (
+          <ForcePasswordChange user={user} />
+        ) : (
+          <Console />
+        )
       ) : (
         <div className="flex h-dvh flex-col">
           <TopBar />

@@ -20,6 +20,7 @@ PROJECT_NAME_PATTERN = r"^[a-z0-9][a-z0-9_-]*$"  # what `docker compose -p` acce
 CONTAINER_PATTERN = r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$"
 OWNER_PATTERN = r"^[A-Za-z0-9_][A-Za-z0-9_.@\\ -]*\$?$"  # a user or group, by name or number; like "domain users"
 UNIT_PATTERN = r"^[A-Za-z0-9_:][A-Za-z0-9_:.\\@-]{0,246}\.service$"  # no wildcards, which systemctl would expand
+USER_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9_.-]{1,39}$"
 
 
 # --- errors ---------------------------------------------------------------
@@ -70,9 +71,13 @@ class ErrorCode(StrEnum):
     origin_rejected = "origin_rejected"
     database_unavailable = "database_unavailable"
     internal = "internal"
-    # admin
+    # admin & user accounts
     admin_login_required = "admin_login_required"
     admin_login_failed = "admin_login_failed"
+    login_required = "login_required"
+    login_failed = "login_failed"
+    password_change_required = "password_change_required"
+    user_disabled = "user_disabled"
     instance_disabled = "instance_disabled"
 
 
@@ -1005,6 +1010,60 @@ class AdminSession(BaseModel):
 class AdminPasswordRequest(BaseModel):
     current_password: SecretStr
     new_password: SecretStr = Field(min_length=12, max_length=200)
+
+
+# --- user accounts --------------------------------------------------------
+
+
+class UserLoginRequest(BaseModel):
+    user_id: str = Field(min_length=1, max_length=40)
+    password: SecretStr
+
+
+class UserSession(BaseModel):
+    user_id: str
+    display_name: str | None
+    expires_at: datetime
+    must_change_password: bool
+
+
+class UserSessionStatus(BaseModel):
+    user: UserSession | None
+    has_users: bool
+
+
+class UserPasswordRequest(BaseModel):
+    current_password: SecretStr
+    new_password: SecretStr = Field(min_length=12, max_length=200)
+
+
+class AdminUser(BaseModel):
+    user_id: str
+    display_name: str | None
+    enabled: bool
+    must_change_password: bool
+    created_at: datetime
+    updated_at: datetime
+    last_login_at: datetime | None
+    active_sessions: int = 0
+
+
+class AdminUserCreateRequest(BaseModel):
+    user_id: str = Field(min_length=2, max_length=40, pattern=USER_ID_PATTERN)
+    display_name: str | None = Field(default=None, max_length=80, pattern=PLAIN_TEXT_PATTERN)
+    password: SecretStr = Field(min_length=12, max_length=200)
+    must_change_password: bool = True
+
+
+class AdminUserUpdateRequest(BaseModel):
+    display_name: str | None = Field(default=None, max_length=80, pattern=PLAIN_TEXT_PATTERN)
+    enabled: bool | None = None
+    must_change_password: bool | None = None
+
+
+class AdminUserPasswordRequest(BaseModel):
+    new_password: SecretStr = Field(min_length=12, max_length=200)
+    must_change_password: bool = True
 
 
 class SshSessionEntry(BaseModel):

@@ -1826,9 +1826,29 @@ export const GUIDE: HelpGroup[] = [
               <a href="/admin" className="text-link underline underline-offset-2">
                 Open the admin panel
               </a>
-              . It has its own login. Here you see who used which server, and set things up so that everyone else has less to
-              type.
+              . It has its own login. Here you manage user accounts, see who used which server, and set things up so
+              that everyone else has less to type.
             </p>
+            <h3>User accounts</h3>
+            <Steps>
+              <li>
+                Open Users and press <B>Create user</B>. Give the user an ID, an optional name, and a password (at least
+                12 characters, or use <B>Generate strong password</B>).
+              </li>
+              <li>
+                Leave <B>Ask user to change password on first login</B> ticked so the user chooses their own password
+                before opening any servers.
+              </li>
+              <li>
+                Share the user ID and password once. Serverferry does not store passwords in plain text and cannot show
+                them again after you close the window.
+              </li>
+              <li>
+                Users can change their password at any time from their <B>Profile</B>. Changing or resetting a password
+                signs out other sessions of that user. Disabling or deleting a user closes their open server connections
+                right away while keeping past history.
+              </li>
+            </Steps>
             <h3>Add a server</h3>
             <p>Example: the shop runs on 10.20.0.14, in /opt/shop.</p>
             <Steps>

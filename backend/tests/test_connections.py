@@ -53,8 +53,11 @@ async def connect(client, port, **changes):
 
 async def test_session_cookie(client, monkeypatch):
     monkeypatch.setattr(settings, "cookie_secure", True)
-    async with httpx.AsyncClient(transport=client._transport, base_url="https://localhost") as other:
-        response = await other.get("/api/session")
+    async with httpx.AsyncClient(transport=client._transport, base_url="https://localhost",
+                                 headers={"Origin": "https://localhost"}) as other:
+        response = await other.post("/api/auth/login",
+                                    json={"user_id": "tester", "password": "test-user-password-42"})
+    assert response.status_code == 200
     cookie = response.headers["set-cookie"].lower()
     assert all(part in cookie for part in ("httponly", "samesite=strict", "secure", "path=/"))
     # What browsers demand of this prefix: without it a site next to this one could set the cookie.
@@ -71,7 +74,7 @@ async def test_session_cookie(client, monkeypatch):
     assert client.cookies[settings.session_cookie] != token
     client.cookies.clear()
     response = await client.get("/api/connections")
-    assert (response.status_code, response.json()["error"]["code"]) == (401, "invalid_request")
+    assert (response.status_code, response.json()["error"]["code"]) == (401, "login_required")
 
 
 async def test_health(client):
@@ -151,7 +154,7 @@ async def test_connect_label_and_forget(client):
     async with fake_server(Behaviour()) as port:
         conn = await connect(client, port)
         assert conn["state"] == "ready", conn
-        assert (conn["nickname"], conn["environment"], conn["label"]) == ("Jane", "other", None)
+        assert (conn["nickname"], conn["environment"], conn["label"]) == ("Test User", "other", None)
         assert PASSWORD not in json.dumps(conn)
         again = await client.post("/api/connections", json=body(port, password="other"))
         assert again.json()["id"] == conn["id"]
@@ -190,7 +193,9 @@ async def test_one_browser_cannot_see_another(client):
         conn = await connect(client, port)
         async with httpx.AsyncClient(transport=client._transport, base_url="http://localhost",
                                      headers={"Origin": "http://localhost"}) as other:
-            await other.get("/api/session")
+            res = await other.post("/api/auth/login",
+                                   json={"user_id": "tester", "password": "test-user-password-42"})
+            assert res.status_code == 200
             assert (await other.get("/api/connections")).json() == []
             assert (await other.delete(f"/api/connections/{conn['id']}")).status_code == 404
 
@@ -218,7 +223,9 @@ class Browser:
                                       headers={"Origin": f"http://127.0.0.1:{port}"})
 
     async def __aenter__(self):
-        await self.http.get("/api/session")
+        res = await self.http.post("/api/auth/login",
+                                   json={"user_id": "tester", "password": "test-user-password-42"})
+        assert res.status_code == 200
         return self
 
     async def __aexit__(self, *_):
@@ -246,7 +253,21 @@ async def close_code(ws):
 
 
 @pytest.fixture
-async def browser(database, fresh_state):
+async def browser(database, fresh_state, monkeypatch):
+    from app.db import Db
+    from app.models import UserAccount
+    from app.services import admin_auth
+
+    monkeypatch.setattr(admin_auth, "SCRYPT_N", 2**10)
+    monkeypatch.setattr(admin_auth, "NOBODY", admin_auth.hash_password("nobody"))
+    async with Db() as db, db.begin():
+        db.add(UserAccount(
+            user_id="tester",
+            display_name="Test User",
+            password_hash=admin_auth.hash_password("test-user-password-42"),
+            must_change_password=False,
+            enabled=True,
+        ))
     async with running_app() as port, Browser(port) as b:
         yield b
 
@@ -302,10 +323,12 @@ async def test_events(browser):
 
 
 async def test_slow_browser_is_disconnected(browser, monkeypatch):
+    from app.services.user_auth import users
+
     monkeypatch.setattr(events, "QUEUE_SIZE", 5)
     async with browser.ws("/ws/events") as ws:
         await receive(ws, "hello")
-        session_id = browser.http.cookies[settings.session_cookie]
+        session_id = users._key(browser.http.cookies[settings.session_cookie])
         for _ in range(20):
             events.hub.to_session(session_id, ServicesChangedEvent(connection_id="x"))
         assert await close_code(ws) == 1013
@@ -326,9 +349,11 @@ async def test_closing_the_last_tab_starts_the_grace_period(browser, monkeypatch
 
 
 async def test_what_counts_as_activity(browser):
+    from app.services.user_auth import users
+
     async with fake_server(Behaviour()) as port, browser.ws("/ws/events") as ws:
         conn = await connect(browser.http, port)
-        session = sessions._sessions[browser.http.cookies[settings.session_cookie]]
+        session = sessions._sessions[users._key(browser.http.cookies[settings.session_cookie])]
         await receive(ws, "connection.updated", lambda m: m["connection"]["idle_closes_at"])
         terminal = (await browser.http.post(f"/api/connections/{conn['id']}/terminals", json={"root": False})).json()
 

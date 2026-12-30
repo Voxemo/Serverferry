@@ -3,14 +3,18 @@
 `backend/app/schemas.py` is the authority for every payload. This file adds routes and module boundaries.
 Errors are always `{"error": ErrorInfo}` with a non-2xx status (`app/errors.py: AppError`).
 
-## REST (prefix `/api`, session cookie set by `GET /api/session`)
+## REST (prefix `/api`, authenticated session cookie set by `POST /api/auth/login`)
 
 C = `/api/connections/{cid}`, P = `C/projects/{pid}`
 
 | Method, path | Body -> result |
 |---|---|
 | GET /health | `{status, database}` |
-| GET /session | 204, sets the cookie (`serverferry_session`, with `COOKIE_SECURE` `__Host-serverferry_session`). The UI calls it before anything else |
+| GET /auth/session | -> UserSessionStatus (`{user, has_users}`). `no-store` |
+| POST /auth/login | UserLoginRequest -> UserSession. Sets session cookie (`serverferry_session`, with `COOKIE_SECURE` `__Host-serverferry_session`). Rate limited per IP |
+| POST /auth/logout | 204, clears cookie and closes that session's SSH connections |
+| POST /auth/password | UserPasswordRequest -> UserSession. Changes own password, clears `must_change_password`, ends other sessions of that user |
+| GET /session | 204, verifies the signed-in session |
 | GET /instances | -> KnownInstance[] |
 | DELETE /instances/{host}/{port} | 204, forget it |
 | GET /connections | -> Connection[] |
@@ -198,6 +202,11 @@ answers `admin_login_required` without it; login attempts limited per IP; Origin
 | GET /admin/deployments/{id}/log?offset=0 | -> DeployLog |
 | GET /admin/export/{sessions,audit,deployments}.csv + same filters | CSV; cells starting with = + - @ are neutralised |
 | GET /admin/instances | -> AdminInstance[] |
+| GET /admin/users | -> AdminUser[] (never returns password hashes) |
+| POST /admin/users | AdminUserCreateRequest -> AdminUser (201) |
+| PATCH /admin/users/{user_id} | AdminUserUpdateRequest -> AdminUser. Disabling revokes sessions and closes SSH connections |
+| POST /admin/users/{user_id}/password | AdminUserPasswordRequest -> AdminUser. Revokes sessions and closes SSH connections |
+| DELETE /admin/users/{user_id} | 204. Revokes sessions and closes SSH connections; history stays |
 | PUT /admin/instances/{host}/{port} | AdminInstanceRequest -> AdminInstance (create or replace, sets registered) |
 | DELETE /admin/instances/{host}/{port} | 204; history is kept |
 | DELETE /admin/instances/{host}/{port}/host-key | 204, forget the fingerprint so the next login asks again |

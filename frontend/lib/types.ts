@@ -5,6 +5,7 @@ export type Environment = 'production' | 'staging' | 'other'
 export const TAG_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$/
 export const REPO_PATTERN = /^[a-z0-9]([a-zA-Z0-9._-]*)(:[0-9]{1,5})?(\/[a-z0-9]+([._-]+[a-z0-9]+)*)*$/
 export const USERNAME_PATTERN = /^[A-Za-z0-9_][A-Za-z0-9_.@\\-]*$/
+export const USER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{1,39}$/
 
 // --- errors
 
@@ -48,7 +49,23 @@ export type ErrorCode =
   | 'internal'
   | 'admin_login_required'
   | 'admin_login_failed'
+  | 'login_required'
+  | 'login_failed'
+  | 'password_change_required'
+  | 'user_disabled'
   | 'instance_disabled'
+
+export interface UserSession {
+  user_id: string
+  display_name: string | null
+  expires_at: string
+  must_change_password: boolean
+}
+
+export interface UserSessionStatus {
+  user: UserSession | null
+  has_users: boolean
+}
 
 export interface ErrorInfo {
   code: ErrorCode

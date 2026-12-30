@@ -48,8 +48,8 @@ export function ConnectForm({
   const [problems, setProblems] = useState<
     Partial<Record<'host' | 'port' | 'username' | 'nickname' | 'key', string>>
   >({})
+  const user = app.use((state) => state.user)
   const settings = useResource(keys.settings, api.settings)
-  const nameRequired = settings.data?.require_name ?? false
   const listOnly = settings.data?.only_registered_instances ?? false
   const shownError = action.error ?? error
   const wait = useCountdown(shownError)
@@ -85,19 +85,17 @@ export function ConnectForm({
     const username = text('username')
     const password = String(data.get('password') ?? '')
     const passphrase = String(data.get('passphrase') ?? '')
-    const nickname = text('nickname')
+    const nickname = (user?.display_name || user?.user_id || '').slice(0, 40)
 
     const found: typeof problems = {}
     if (!host || /\s/.test(host)) found.host = 'Type an IP address or host name.'
     if (!Number.isInteger(port) || port < 1 || port > 65535) found.port = '1 to 65535'
     if (!USERNAME_PATTERN.test(username)) found.username = 'Type the user name you use for SSH.'
     if (withKey && !key.text.trim()) found.key = 'Choose or paste your private key first.'
-    if (nameRequired && !nickname) found.nickname = 'Type your name, so teammates know who is deploying.'
     setProblems(found)
     const first = Object.keys(found)[0]
     if (first) return (element.elements.namedItem(first) as HTMLInputElement).focus()
 
-    remembered.set('nickname', nickname || null)
     remembered.set('login', withKey ? 'key' : null)
     const connection = await action.run('connect', () =>
       api.connect({
@@ -227,17 +225,13 @@ export function ConnectForm({
             : 'Kept in memory until you disconnect. Never saved. Leave it empty to be asked for each password, for example if the code goes right after it.'
         }
       />
-      <Field
-        label="Your name"
-        name="nickname"
-        className="col-span-2"
-        defaultValue={remembered.get('nickname') ?? ''}
-        maxLength={40}
-        autoComplete="nickname"
-        note="Shown to teammates while you deploy."
-        required={nameRequired}
-        error={problems.nickname}
-      />
+      {user && (
+        <p className="col-span-2 text-xs text-muted">
+          Connections and deployments are recorded as{' '}
+          <span className="font-medium text-ink">{user.display_name || user.user_id}</span>{' '}
+          <span className="font-mono">({user.user_id})</span>.
+        </p>
+      )}
       <Button
         type="submit"
         variant="primary"
@@ -247,7 +241,6 @@ export function ConnectForm({
       >
         {wait > 0 ? `Try again in ${duration(wait * 1000)}` : 'Connect'}
       </Button>
-      <p className="col-span-2 -mt-1 text-xs text-muted">Connections and deployments are recorded with your name.</p>
     </form>
   )
 }

@@ -173,5 +173,35 @@ export interface RuntimeSettings {
   default_project_name: string
 }
 
+export interface AdminUser {
+  user_id: string
+  display_name: string | null
+  enabled: boolean
+  must_change_password: boolean
+  created_at: string
+  updated_at: string
+  last_login_at: string | null
+  active_sessions: number
+}
+
+export interface AdminUserCreateRequest {
+  user_id: string
+  display_name: string | null
+  password: string
+  must_change_password: boolean
+}
+
+export interface AdminUserUpdateRequest {
+  display_name?: string | null
+  enabled?: boolean
+  must_change_password?: boolean
+}
+
+export interface AdminUserPasswordRequest {
+  new_password: string
+  must_change_password: boolean
+}
+
 export const ENV_VAR_PATTERN = /^[A-Za-z_][A-Za-z0-9_.-]*$/
 export const SERVICE_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/
+export const USER_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.-]{1,39}$/

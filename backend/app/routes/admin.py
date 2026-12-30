@@ -21,6 +21,10 @@ from app.schemas import (
     AdminMappingRequest,
     AdminPasswordRequest,
     AdminSession,
+    AdminUser,
+    AdminUserCreateRequest,
+    AdminUserPasswordRequest,
+    AdminUserUpdateRequest,
     AuditPage,
     Connection,
     DeployLog,
@@ -236,6 +240,34 @@ async def get_settings() -> RuntimeSettings:
 @panel.put("/settings")
 async def save_settings(body: RuntimeSettings, admin: SignedIn) -> RuntimeSettings:
     return await admin_data.save_settings(admin, body)
+
+
+# --- users ---
+
+
+@panel.get("/users")
+async def list_users() -> list[AdminUser]:
+    return await admin_data.list_users()
+
+
+@panel.post("/users", status_code=201)
+async def create_user(body: AdminUserCreateRequest, admin: SignedIn) -> AdminUser:
+    return await admin_data.create_user(admin, body)
+
+
+@panel.patch("/users/{user_id}")
+async def update_user(user_id: str, body: AdminUserUpdateRequest, admin: SignedIn) -> AdminUser:
+    return await admin_data.update_user(admin, user_id, body)
+
+
+@panel.post("/users/{user_id}/password")
+async def reset_user_password(user_id: str, body: AdminUserPasswordRequest, admin: SignedIn) -> AdminUser:
+    return await admin_data.reset_user_password(admin, user_id, body)
+
+
+@panel.delete("/users/{user_id}", status_code=204)
+async def delete_user(user_id: str, admin: SignedIn) -> None:
+    await admin_data.delete_user(admin, user_id)
 
 
 router = APIRouter()

@@ -1,15 +1,19 @@
-import { api, ApiError, setNotConnectedHandler, toErrorInfo, wsUrl } from './api'
+import { api, ApiError, setAuthHandler, setNotConnectedHandler, toErrorInfo, wsUrl } from './api'
 import { watchActivity } from './activity'
 import { appendLog, EMPTY_LOG, type LogBuffer } from './log-buffer'
 import { forget, invalidate, invalidateExactly, keys } from './resource'
 import { createStore } from './store'
 import { isCancelled } from './format'
-import type { Connection, Deployment, ErrorInfo, ServerEvent } from './types'
+import type { Connection, Deployment, ErrorInfo, ServerEvent, UserSession } from './types'
 
 /** Server state pushed over /ws/events: connections, deployments and their output. */
 interface AppState {
   boot: 'starting' | 'ready' | 'failed'
   bootError: ErrorInfo | null
+  user: UserSession | null
+  hasUsers: boolean
+  /** True once a logged-in user's session ended or was revoked. */
+  authExpired: boolean
   /** The events socket. "lost" after a drop, while reconnecting. */
   link: 'opening' | 'open' | 'lost'
   connections: Connection[]
@@ -26,6 +30,9 @@ interface AppState {
 export const app = createStore<AppState>({
   boot: 'starting',
   bootError: null,
+  user: null,
+  hasUsers: true,
+  authExpired: false,
   link: 'opening',
   connections: [],
   ended: {},
@@ -49,11 +56,22 @@ export async function start() {
   if (started) return
   started = true
   setNotConnectedHandler(markEnded)
+  setAuthHandler((code) => {
+    if (code === 'password_change_required') {
+      const current = app.get().user
+      closeSocket()
+      if (current) app.set({ user: { ...current, must_change_password: true }, link: 'opening' })
+      return
+    }
+    if (app.get().user) {
+      resetSignedOut(true)
+    }
+  })
   window.addEventListener('online', reconnectNow)
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && app.get().link === 'lost') reconnectNow()
   })
-  watchActivity(() => app.get().connections.some((item) => item.state === 'ready'), stayActive)
+  watchActivity(() => Boolean(app.get().user && !app.get().user?.must_change_password) && app.get().connections.some((item) => item.state === 'ready'), stayActive)
   await boot()
 }
 
@@ -63,12 +81,57 @@ export async function stayActive() {
   if (app.get().connections.some((item) => item.idle_closes_at)) setConnections(await api.connections())
 }
 
+function closeSocket() {
+  clearTimeout(retryTimer)
+  const current = socket
+  socket = null
+  if (current) {
+    current.onclose = null
+    current.onmessage = null
+    current.close()
+  }
+}
+
+function resetSignedOut(expired: boolean) {
+  closeSocket()
+  forget('')
+  app.set({
+    user: null,
+    authExpired: expired,
+    link: 'opening',
+    connections: [],
+    deployments: {},
+    logs: {},
+    ended: {},
+  })
+}
+
+export async function signedIn(user: UserSession) {
+  app.set({ user, hasUsers: true, authExpired: false })
+  if (user.must_change_password) {
+    closeSocket()
+    return
+  }
+  const connections = await api.connections()
+  setConnections(connections)
+  openSocket()
+}
+
+export async function signOut() {
+  await api.authLogout()
+  resetSignedOut(false)
+}
+
 export async function boot() {
   app.set({ boot: 'starting', bootError: null })
   try {
-    await api.session()
+    const status = await api.authSession()
+    app.set({ boot: 'ready', user: status.user, hasUsers: status.has_users, authExpired: false })
+    if (!status.user || status.user.must_change_password) {
+      closeSocket()
+      return
+    }
     const connections = await api.connections()
-    app.set({ boot: 'ready' })
     setConnections(connections)
     openSocket()
   } catch (error) {
@@ -77,7 +140,7 @@ export async function boot() {
 }
 
 function openSocket() {
-  clearTimeout(retryTimer)
+  closeSocket()
   const current = new WebSocket(wsUrl('/ws/events'))
   socket = current
   current.onmessage = (message) => {
@@ -86,21 +149,30 @@ function openSocket() {
   current.onclose = (event) => {
     if (socket !== current) return
     socket = null
+    if (event.code === 4401) {
+      resetSignedOut(true)
+      return
+    }
+    if (event.code === 4403) {
+      const user = app.get().user
+      if (user) app.set({ user: { ...user, must_change_password: true } })
+      return
+    }
     app.set({ link: 'lost' })
     const delay = Math.min(15_000, 500 * 2 ** retries++) * (0.75 + Math.random() / 2)
-    retryTimer = setTimeout(() => void reopen(event.code === 4401), delay)
+    retryTimer = setTimeout(() => void reopen(), delay)
   }
 }
 
-async function reopen(renewSession: boolean) {
-  if (renewSession) await api.session().catch(() => {})
+async function reopen() {
+  if (!app.get().user || app.get().user?.must_change_password) return
   if (!socket) openSocket()
 }
 
 export function reconnectNow() {
-  if (socket || app.get().boot !== 'ready') return
+  if (socket || app.get().boot !== 'ready' || !app.get().user || app.get().user?.must_change_password) return
   retries = 0
-  void reopen(true)
+  void reopen()
 }
 
 // --- events

@@ -18,8 +18,12 @@ export function toErrorInfo(error: unknown): T.ErrorInfo {
 }
 
 let onNotConnected: (connectionId: string) => void = () => {}
+let onAuthError: (code: 'login_required' | 'password_change_required') => void = () => {}
 export function setNotConnectedHandler(handler: (connectionId: string) => void) {
   onNotConnected = handler
+}
+export function setAuthHandler(handler: (code: 'login_required' | 'password_change_required') => void) {
+  onAuthError = handler
 }
 
 async function request<R>(method: string, path: string, body?: unknown): Promise<R> {
@@ -53,6 +57,9 @@ async function request<R>(method: string, path: string, body?: unknown): Promise
   }
   const connectionId = /^\/connections\/([^/?]+)/.exec(path)?.[1]
   if (info.code === 'not_connected' && connectionId) onNotConnected(decodeURIComponent(connectionId))
+  if (!path.startsWith('/auth/') && (info.code === 'login_required' || info.code === 'password_change_required')) {
+    onAuthError(info.code)
+  }
   throw new ApiError(info)
 }
 
@@ -64,6 +71,11 @@ const conn = (cid: string) => `/connections/${e(cid)}`
 const proj = (cid: string, pid: string) => `${conn(cid)}/projects/${e(pid)}`
 
 export const api = {
+  authSession: () => get<T.UserSessionStatus>('/auth/session'),
+  authLogin: (user_id: string, password: string) => post<T.UserSession>('/auth/login', { user_id, password }),
+  authLogout: () => post<void>('/auth/logout'),
+  authChangePassword: (current_password: string, new_password: string) =>
+    post<T.UserSession>('/auth/password', { current_password, new_password }),
   session: () => get<void>('/session'),
   settings: () => get<T.PublicSettings>('/settings'),
   /** Someone is using the app: restarts the idle timer of every connection. */

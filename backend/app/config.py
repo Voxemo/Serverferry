@@ -37,6 +37,7 @@ class Settings(BaseSettings):
     admin_username: str = "admin"
     admin_password: SecretStr = SecretStr("")
     admin_session_seconds: int = 8 * 3600
+    user_session_seconds: int = 12 * 3600
 
     # Per SSH connection. OpenSSH allows 10 by default (MaxSessions).
     interactive_channels: int = 5

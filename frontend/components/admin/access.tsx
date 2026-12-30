@@ -94,8 +94,8 @@ export function Access({ route }: { route: AdminRoute }) {
       </FilterBar>
       <Scroll>
         <p className="px-4 pt-3 text-muted">
-          Names are typed by people when they connect, so treat them as a hint. The SSH user next to a name and the IP
-          address are verified.
+          Names come from the signed-in user account (older entries from before user accounts were self-reported).
+          The SSH user next to a name and the IP address are verified.
         </p>
         {!params.closed && (
           <section aria-labelledby="open-now">

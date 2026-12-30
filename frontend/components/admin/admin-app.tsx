@@ -21,6 +21,7 @@ import { PasswordDialog } from './password-dialog'
 import { Servers } from './servers'
 import { Settings, useSettingsChanged } from './settings'
 import { Usage } from './usage'
+import { Users } from './users'
 
 export function AdminApp() {
   const status = admin.use((state) => state.status)
@@ -47,6 +48,7 @@ const VIEWS: Record<Section, (props: { route: AdminRoute }) => ReactNode> = {
   usage: Usage,
   deployments: Deployments,
   activity: Activity,
+  users: Users,
   servers: Servers,
   mapping: Mapping,
   settings: Settings,

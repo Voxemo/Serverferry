@@ -33,7 +33,16 @@ from sqlalchemy.orm import defer
 from app.db import Db
 from app.errors import AppError
 from app.events import hub
-from app.models import AuditEvent, ComposeSnapshot, Deployment, HostKey, Instance, MappingOverride, SshSession
+from app.models import (
+    AuditEvent,
+    ComposeSnapshot,
+    Deployment,
+    HostKey,
+    Instance,
+    MappingOverride,
+    SshSession,
+    UserAccount,
+)
 from app.schemas import (
     AdminAuditEntry,
     AdminDeployment,
@@ -42,6 +51,10 @@ from app.schemas import (
     AdminInstanceRequest,
     AdminMapping,
     AdminMappingRequest,
+    AdminUser,
+    AdminUserCreateRequest,
+    AdminUserPasswordRequest,
+    AdminUserUpdateRequest,
     AuditPage,
     CloseReason,
     DayUsage,
@@ -59,10 +72,12 @@ from app.schemas import (
     UsageReport,
 )
 from app.services import access_log, audit
-from app.services.admin_auth import Admin
+from app.services.admin_auth import Admin, hash_password
 from app.services.compose_service import file_overrides, override_for, rank_overrides
 from app.services.deploy_service import to_schema as deployment_schema
 from app.services.runtime import runtime
+from app.services.user_auth import normalize_user_id
+from app.services.user_auth import users as user_sessions
 from app.ssh import hosts
 from app.ssh.session_manager import DEAD, sessions
 
@@ -713,3 +728,117 @@ async def save_settings(admin: Admin, new: RuntimeSettings) -> RuntimeSettings:
     if changes := _changes(before, new.model_dump()):
         await record(admin, "admin.settings.saved", changes=changes)
     return new
+
+
+# --- users ---
+
+
+def _user_schema(row: UserAccount) -> AdminUser:
+    return AdminUser(
+        user_id=row.user_id,
+        display_name=row.display_name,
+        enabled=row.enabled,
+        must_change_password=row.must_change_password,
+        created_at=row.created_at,
+        updated_at=row.updated_at,
+        last_login_at=row.last_login_at,
+        active_sessions=user_sessions.active_count(row.user_id),
+    )
+
+
+def _no_user() -> AppError:
+    return AppError(ErrorCode.not_found, "This user no longer exists.", hint="Reload the list.")
+
+
+async def list_users() -> list[AdminUser]:
+    async with Db() as db:
+        rows = await db.scalars(select(UserAccount).order_by(UserAccount.user_id))
+        return [_user_schema(row) for row in rows]
+
+
+async def create_user(admin: Admin, body: AdminUserCreateRequest) -> AdminUser:
+    import asyncio
+
+    user_id = normalize_user_id(body.user_id)
+    display_name = (body.display_name or "").strip() or None
+    password_hash = await asyncio.to_thread(hash_password, body.password.get_secret_value())
+    row = UserAccount(
+        user_id=user_id,
+        display_name=display_name,
+        password_hash=password_hash,
+        must_change_password=body.must_change_password,
+        enabled=True,
+    )
+    async with Db() as db, db.begin():
+        db.add(row)
+        try:
+            await db.flush()
+        except IntegrityError:
+            error = AppError(ErrorCode.invalid_request, f"A user with ID {user_id} already exists.",
+                             hint="Pick a different user ID.")
+            error.status = 409
+            raise error from None
+        await db.refresh(row)
+    await record(admin, "admin.user.created", user_id, must_change_password=body.must_change_password)
+    return _user_schema(row)
+
+
+async def update_user(admin: Admin, raw_user_id: str, body: AdminUserUpdateRequest) -> AdminUser:
+    user_id = normalize_user_id(raw_user_id)
+    async with Db() as db, db.begin():
+        row = await db.get(UserAccount, user_id, with_for_update=True)
+        if not row:
+            raise _no_user()
+        before = {
+            "display_name": row.display_name,
+            "enabled": row.enabled,
+            "must_change_password": row.must_change_password,
+        }
+        if "display_name" in body.model_fields_set:
+            row.display_name = (body.display_name or "").strip() or None
+        if body.enabled is not None:
+            row.enabled = body.enabled
+        if body.must_change_password is not None:
+            row.must_change_password = body.must_change_password
+        await db.flush()
+        await db.refresh(row)
+    after = {
+        "display_name": row.display_name,
+        "enabled": row.enabled,
+        "must_change_password": row.must_change_password,
+    }
+    if not row.enabled:
+        user_sessions.revoke_user(user_id, close_connections=True)
+    if changes := _changes(before, after):
+        await record(admin, "admin.user.updated", user_id, changes=changes)
+    return _user_schema(row)
+
+
+async def reset_user_password(admin: Admin, raw_user_id: str, body: AdminUserPasswordRequest) -> AdminUser:
+    import asyncio
+
+    user_id = normalize_user_id(raw_user_id)
+    password_hash = await asyncio.to_thread(hash_password, body.new_password.get_secret_value())
+    async with Db() as db, db.begin():
+        row = await db.get(UserAccount, user_id, with_for_update=True)
+        if not row:
+            raise _no_user()
+        row.password_hash = password_hash
+        row.must_change_password = body.must_change_password
+        await db.flush()
+        await db.refresh(row)
+    revoked = user_sessions.revoke_user(user_id, close_connections=True)
+    await record(admin, "admin.user.password_reset", user_id,
+                 must_change_password=body.must_change_password, revoked=revoked)
+    return _user_schema(row)
+
+
+async def delete_user(admin: Admin, raw_user_id: str) -> None:
+    user_id = normalize_user_id(raw_user_id)
+    async with Db() as db, db.begin():
+        row = await db.get(UserAccount, user_id, with_for_update=True)
+        if not row:
+            raise _no_user()
+        await db.delete(row)
+    revoked = user_sessions.revoke_user(user_id, close_connections=True)
+    await record(admin, "admin.user.deleted", user_id, revoked=revoked)

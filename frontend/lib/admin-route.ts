@@ -4,13 +4,14 @@ import { useMemo, useSyncExternalStore } from 'react'
  * The place in the admin panel lives in the URL hash: #/access?person=asha&closed=idle
  * so a refresh, the back button and a shared link all keep the section and its filters.
  */
-export type Section = 'access' | 'usage' | 'deployments' | 'activity' | 'servers' | 'mapping' | 'settings'
+export type Section = 'access' | 'usage' | 'deployments' | 'activity' | 'users' | 'servers' | 'mapping' | 'settings'
 
 export const SECTIONS: { id: Section; label: string; group: 'records' | 'setup' }[] = [
   { id: 'access', label: 'Access', group: 'records' },
   { id: 'usage', label: 'Usage', group: 'records' },
   { id: 'deployments', label: 'Deployments', group: 'records' },
   { id: 'activity', label: 'Activity', group: 'records' },
+  { id: 'users', label: 'Users', group: 'setup' },
   { id: 'servers', label: 'Servers', group: 'setup' },
   { id: 'mapping', label: 'Mapping', group: 'setup' },
   { id: 'settings', label: 'Settings', group: 'setup' },

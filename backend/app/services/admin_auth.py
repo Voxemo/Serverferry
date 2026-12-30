@@ -103,7 +103,8 @@ async def reset_admin() -> str:
 class LoginLimiter:
     """Counts an attempt before it is checked, so that parallel guesses cannot get past the limit."""
 
-    def __init__(self) -> None:
+    def __init__(self, what: str = "admin sign-ins") -> None:
+        self._what = what
         self._attempts: dict[str, deque[float]] = {}
         self._checking = asyncio.Lock()
         self._waiting = 0
@@ -120,9 +121,9 @@ class LoginLimiter:
         self._forget_old(now)
         times = self._attempts.get(source, ())
         if len(times) >= FAILURE_LIMIT:
-            raise _paused(int(times[0] + FAILURE_WINDOW - now) + 1)
+            raise _paused(int(times[0] + FAILURE_WINDOW - now) + 1, self._what)
         if self._waiting >= MAX_WAITING:
-            raise _paused(10)
+            raise _paused(10, self._what)
         self._attempts.setdefault(source, deque()).append(now)
         return now
 
@@ -152,10 +153,10 @@ class LoginLimiter:
             self._waiting -= 1
 
 
-def _paused(seconds: int) -> AppError:
+def _paused(seconds: int, what: str = "admin sign-ins") -> AppError:
     minutes = -(-seconds // 60)
     wait = f"{seconds} seconds" if seconds < 60 else f"{minutes} minute{'s' if minutes > 1 else ''}"
-    return AppError(ErrorCode.login_paused, "Too many failed admin sign-ins.", hint=f"Try again in {wait}.",
+    return AppError(ErrorCode.login_paused, f"Too many failed {what}.", hint=f"Try again in {wait}.",
                     retry_after=seconds)
 
 

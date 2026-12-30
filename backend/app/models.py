@@ -106,6 +106,20 @@ class AdminAccount(Base):
     updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
 
 
+class UserAccount(Base):
+    """Created by an admin. Users can only log in and change their own password."""
+
+    __tablename__ = "users"
+    user_id: Mapped[str] = mapped_column(primary_key=True)
+    display_name: Mapped[str | None]
+    password_hash: Mapped[str]  # scrypt$n$r$p$salt$hash
+    must_change_password: Mapped[bool] = mapped_column(default=True, server_default="true")
+    enabled: Mapped[bool] = mapped_column(default=True, server_default="true")
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+    last_login_at: Mapped[datetime | None]
+
+
 class AppSetting(Base):
     """Overrides for the values in schemas.RuntimeSettings."""
 

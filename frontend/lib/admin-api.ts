@@ -97,6 +97,14 @@ export const adminApi = {
   settings: () => call<A.RuntimeSettings>('GET', '/settings'),
   saveSettings: (body: A.RuntimeSettings) => call<A.RuntimeSettings>('PUT', '/settings', body),
 
+  users: () => call<A.AdminUser[]>('GET', '/users'),
+  createUser: (body: A.AdminUserCreateRequest) => call<A.AdminUser>('POST', '/users', body),
+  updateUser: (userId: string, body: A.AdminUserUpdateRequest) =>
+    call<A.AdminUser>('PATCH', `/users/${e(userId)}`, body),
+  resetUserPassword: (userId: string, body: A.AdminUserPasswordRequest) =>
+    call<A.AdminUser>('POST', `/users/${e(userId)}/password`, body),
+  deleteUser: (userId: string) => call<void>('DELETE', `/users/${e(userId)}`),
+
   /** Fetched rather than linked, so an ended login shows the login page instead of saving an error as a file. */
   async export(kind: 'sessions' | 'audit' | 'deployments', params: Query) {
     const response = await send('GET', `/export/${kind}.csv${query(params)}`)

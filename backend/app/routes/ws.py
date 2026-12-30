@@ -11,25 +11,33 @@ from app.errors import AppError
 from app.events import hub
 from app.routes.deps import read_session
 from app.schemas import ErrorCode, HelloEvent
+from app.services.user_auth import users
 from app.ssh.log_streams import ContainerLogQuery, LogQuery, UnitLogQuery
 from app.ssh.session_manager import sessions
 
 router = APIRouter()
 
-NO_SESSION, UNKNOWN, CHANNEL_LIMIT, TRY_AGAIN = 4401, 4404, 4429, 1013
+NO_SESSION, PASSWORD_CHANGE, UNKNOWN, CHANNEL_LIMIT, TRY_AGAIN = 4401, 4403, 4404, 4429, 1013
 CLOSE_CODES = {
     ErrorCode.invalid_request: 1008, ErrorCode.not_found: UNKNOWN, ErrorCode.not_connected: UNKNOWN,
-    ErrorCode.channel_limit: CHANNEL_LIMIT,
+    ErrorCode.channel_limit: CHANNEL_LIMIT, ErrorCode.login_required: NO_SESSION,
+    ErrorCode.password_change_required: PASSWORD_CHANGE,
 }
 
 
 async def _open(ws: WebSocket) -> str | None:
     # Accepted before it is refused, because browsers hide the reason of a refused handshake.
     await ws.accept()
-    session_id = read_session(ws.cookies)
-    if session_id is None:
+    token = read_session(ws.cookies)
+    if token is None:
         await ws.close(NO_SESSION, "no session")
-    return session_id
+        return None
+    try:
+        user = await users.get(token, ws.client.host if ws.client else None)
+    except AppError as error:
+        await _close_for(ws, error)
+        return None
+    return user.session_id
 
 
 async def _close_for(ws: WebSocket, error: AppError) -> None:

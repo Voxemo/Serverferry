@@ -49,7 +49,7 @@ export function Field({
           <button
             type="button"
             aria-pressed={shown}
-            aria-label={`Show ${label}`}
+            aria-label={`${shown ? 'Hide' : 'Show'} ${label}`}
             aria-controls={id}
             // Keep the focus, and the place of the cursor, in the field.
             onPointerDown={(event) => event.preventDefault()}

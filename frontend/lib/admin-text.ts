@@ -119,6 +119,13 @@ const ACTIONS: Record<string, string> = {
   'admin.mapping.saved': 'Changed a mapping',
   'admin.mapping.deleted': 'Deleted a mapping',
   'admin.settings.saved': 'Changed the settings',
+  'user.login': 'User login',
+  'user.logout': 'User logged out',
+  'user.password.changed': 'Changed own password',
+  'admin.user.created': 'Created a user',
+  'admin.user.updated': 'Updated a user',
+  'admin.user.password_reset': 'Reset a user’s password',
+  'admin.user.deleted': 'Deleted a user',
 }
 
 /** The endings that did not work read wrong as "finished" or "connected". */

@@ -724,6 +724,18 @@ class SessionManager:
                 if conn.state not in DEAD:
                     conn.record()
 
+    def close_session(self, session_id: str, reason: CloseReason = CloseReason.user) -> None:
+        """Close every SSH connection owned by one browser session (logout, revoke, disable)."""
+        session = self._sessions.get(session_id)
+        if not session:
+            return
+        for conn in list(session.connections.values()):
+            conn.close(reason)
+            conn.listed = False
+        session.connections.clear()
+        if not session.sockets:
+            self._sessions.pop(session_id, None)
+
     async def close_all(self) -> None:
         for conn in self.everywhere():
             conn.close(CloseReason.app_stopped)

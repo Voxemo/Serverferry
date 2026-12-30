@@ -90,7 +90,10 @@ async def test_every_route_but_login_needs_the_cookie(client):
     assert served == {(method, f"/api{path}") for method, path in routes}, "a route outside the protected router"
 
     uuid = "00000000-0000-0000-0000-000000000000"
-    values = {"session_id": uuid, "deployment_id": uuid, "host": "h", "port": "22", "mapping_id": "1", "cid": "x"}
+    values = {
+        "session_id": uuid, "deployment_id": uuid, "host": "h", "port": "22", "mapping_id": "1", "cid": "x",
+        "user_id": "asha",
+    }
     for cookie in (None, "guess", "x" * 43):
         client.cookies.clear()
         if cookie:
@@ -206,7 +209,7 @@ async def test_password_change_ends_other_sessions(client):
         assert error(await other.get("/api/admin/session")) == (401, "admin_login_required")
         assert error(await login(other)) == (401, "admin_login_failed")
         assert (await login(other, NEW_PASSWORD)).status_code == 200
-    rows = await audit_rows()
+    rows = [r for r in await audit_rows() if r.action.startswith("admin.")]
     assert [(r.result) for r in rows if r.action == "admin.password.changed"] == ["failed", "ok"]
     for row in rows:
         assert PASSWORD not in repr(row.__dict__) and NEW_PASSWORD not in repr(row.__dict__)
@@ -232,7 +235,7 @@ async def test_sign_ins_are_audited(client):
         await login(visitor, "nope", "oops-my-password")
         await login(visitor)
         await visitor.post("/api/admin/logout")
-    rows = await audit_rows()
+    rows = [r for r in await audit_rows() if r.action.startswith("admin.")]
     assert [(r.action, r.result, r.source_ip, r.nickname) for r in rows] == [
         ("admin.login", "failed", "10.9.0.7", None), ("admin.login", "ok", "10.9.0.7", "admin"),
         ("admin.logout", "ok", "10.9.0.7", "admin")]
