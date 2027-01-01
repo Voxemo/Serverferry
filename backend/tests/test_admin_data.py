@@ -174,7 +174,7 @@ async def test_audit_page(admin):
     await add(audit_event(action="deploy", target="shop"), audit_event(action="deploy.log", result="failed"),
               audit_event(action="deployed_x"), audit_event(host_key=None, nickname="Ravi", detail={"a": 1}))
     page = await get(admin, "audit", limit=2)
-    assert page["total"] == 5 and len(page["items"]) == 2  # with the sign-in of this test
+    assert page["total"] == 6 and len(page["items"]) == 2  # with the admin and user sign-ins of this test
     assert page["items"][0]["action"] == "admin.login"
     assert (await get(admin, "audit", action="deploy"))["total"] == 2
     assert (await get(admin, "audit", action="deploy", result="failed"))["items"][0]["host_key"] == KEY
@@ -218,7 +218,7 @@ async def test_close_a_live_session(admin):
         assert (listed["state"], listed["close_reason"]) == ("closed", "admin")
         assert (await admin.post(f"/api/admin/sessions/{row['id']}/close")).status_code == 204  # again: nothing to do
     entry = await last_audit("admin.session.closed")
-    assert (entry.nickname, entry.host_key, entry.detail["nickname"]) == ("admin", f"127.0.0.1:{port}", "Jane")
+    assert (entry.nickname, entry.host_key, entry.detail["nickname"]) == ("admin", f"127.0.0.1:{port}", "Test User")
     assert PASSWORD not in repr(entry.detail)
 
 
