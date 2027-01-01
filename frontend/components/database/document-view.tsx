@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { api } from '@/lib/api'
 import { copyText } from '@/lib/clipboard'
 import { formatBytes, formatMongoInsert } from '@/lib/db-format'
+import { useSidebarLayout } from '@/lib/db-layout'
 import type {
   MongoCollectionInfo,
   MongoFindResult,
@@ -15,6 +16,12 @@ import { Dialog } from '../ui/dialog'
 import { ErrorNote, Notice } from '../ui/error-note'
 import { inputClass } from '../ui/field'
 import { Segmented } from '../ui/segmented'
+import {
+  ResizableSidebar,
+  SidebarCollapseButton,
+  SidebarExpandButton,
+  useSidebarToggleShortcut,
+} from './resizable-sidebar'
 
 type MongoTab = 'docs' | 'indexes'
 
@@ -52,6 +59,8 @@ export function DocumentView({
   const [note, setNote] = useState<string | null>(null)
   const [parseError, setParseError] = useState<string | null>(null)
   const action = useAction()
+  const sidebar = useSidebarLayout('mongo')
+  useSidebarToggleShortcut(sidebar.toggleCollapsed)
 
   useEffect(() => {
     let active = true
@@ -187,15 +196,27 @@ export function DocumentView({
 
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden">
-      <aside className="flex w-60 shrink-0 flex-col border-r bg-raised max-md:w-44">
-        <div className="border-b px-3 py-2 text-xs font-semibold">Collections</div>
-        <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
+      <ResizableSidebar
+        label="Collections sidebar"
+        width={sidebar.width}
+        collapsed={sidebar.collapsed}
+        config={sidebar.config}
+        mobileClassName="max-md:w-44"
+        onWidthChange={sidebar.setWidth}
+        onCollapseChange={sidebar.setCollapsed}
+        onResetWidth={sidebar.resetWidth}
+      >
+        <div className="flex items-center justify-between gap-2 border-b px-3 py-1.5">
+          <span className="text-xs font-semibold">Collections</span>
+          <SidebarCollapseButton label="Collapse collections sidebar" onClick={() => sidebar.setCollapsed(true)} />
+        </div>
+        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-1.5">
           {!collections.length ? (
             <p className="p-2 text-xs text-muted">No collections found.</p>
           ) : (
-            <ul className="grid gap-0.5">
+            <ul className="flex flex-col gap-0.5">
               {collections.map((c) => (
-                <li key={c.name}>
+                <li key={c.name} className="min-w-0">
                   <button
                     type="button"
                     onClick={() => {
@@ -204,12 +225,12 @@ export function DocumentView({
                       setFilterText('{}')
                       setSortText('{}')
                     }}
-                    className={`flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs ${
+                    className={`flex w-full min-w-0 items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs ${
                       selected === c.name ? 'bg-accent-wash font-semibold' : 'hover:bg-hover'
                     }`}
                   >
-                    <span className="truncate font-mono">{c.name}</span>
-                    <span className="shrink-0 text-[10px] text-muted">{c.document_count}</span>
+                    <span className="min-w-0 truncate font-mono">{c.name}</span>
+                    <span className="shrink-0 text-[10px] tabular-nums text-muted">{c.document_count}</span>
                   </button>
                 </li>
               ))}
@@ -231,10 +252,13 @@ export function DocumentView({
             Refresh
           </Button>
         </div>
-      </aside>
+      </ResizableSidebar>
 
       <section className="flex min-w-0 flex-1 flex-col overflow-hidden">
         <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5">
+          {sidebar.collapsed && (
+            <SidebarExpandButton text="Collections" onClick={() => sidebar.setCollapsed(false)} />
+          )}
           <Segmented label="MongoDB view" name="mongo-tab" value={tab} options={TABS} onChange={setTab} />
           {selected && <span className="font-mono text-xs text-muted">{selected}</span>}
           <span className="flex-1" />

@@ -74,3 +74,10 @@ export const DeviceIcon = ({ className }: { className?: string }) => (
     <path d="M4 4h8v8H4ZM6.5 2v2m3-2v2m-3 8v2m3-2v2M2 6.5h2m-2 3h2m8-3h2m-2 3h2" />
   </Icon>
 )
+/** Left sidebar panel icon. */
+export const SidebarLeftIcon = ({ className }: { className?: string }) => (
+  <Icon className={className}>
+    <rect x="2" y="2.5" width="12" height="11" rx="1.5" />
+    <path d="M6 2.5v11" />
+  </Icon>
+)

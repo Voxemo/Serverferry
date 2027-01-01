@@ -1094,6 +1094,10 @@ export const GUIDE: HelpGroup[] = [
                 Risky SQL (<C>DROP</C>, <C>TRUNCATE</C>, <C>DELETE</C> or <C>UPDATE</C> without <C>WHERE</C>) warns
                 first and can estimate how many rows match.
               </li>
+              <li>
+                Drag the edge of the schema, collections, or keys sidebar to resize it (double-click the edge to reset),
+                or drag far left / press <C>Ctrl+B</C> to collapse and expand it for more table room.
+              </li>
             </Bullets>
             <h3>What each engine offers</h3>
             <Table

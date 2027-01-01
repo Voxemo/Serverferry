@@ -17,6 +17,7 @@ import {
   updateStagedInsert,
 } from '@/lib/db-drafts'
 import { quoteTable } from '@/lib/db-format'
+import { useSidebarLayout } from '@/lib/db-layout'
 import type {
   Connection,
   DbColumnInfo,
@@ -49,6 +50,7 @@ import { ObjectExplorer } from './object-explorer'
 import { QueryConsole, type ConsoleTab } from './query-console'
 import { QuickJumpDialog } from './quick-jump-dialog'
 import { RedisView } from './redis-view'
+import { ResizableSidebar, SidebarExpandButton, useSidebarToggleShortcut } from './resizable-sidebar'
 import { RoutineView } from './routine-view'
 import { SchemaDiffDialog } from './schema-diff-dialog'
 import { SearchDataDialog } from './search-data-dialog'
@@ -113,9 +115,11 @@ export function DatabaseTab({ connection }: { connection: Connection }) {
   const [activeConsoleId, setActiveConsoleId] = useState('q1')
   const action = useAction()
   const browseAction = useAction()
+  const sqlSidebar = useSidebarLayout('sql')
 
   const activeDb = conns.find((c) => c.id === activeDbId) ?? null
   const isSqlEngine = activeDb ? activeDb.capabilities.supports_sql : true
+  useSidebarToggleShortcut(sqlSidebar.toggleCollapsed, Boolean(activeDb && isSqlEngine))
   const currentEditKey =
     activeDb && isSqlEngine && selectedTable ? editKey(activeDb.id, selectedTable.schema, selectedTable.table) : ''
   const staged = dbDrafts.use((state) => (currentEditKey ? state.edits[currentEditKey] ?? EMPTY_EDITS : EMPTY_EDITS))
@@ -531,36 +535,50 @@ export function DatabaseTab({ connection }: { connection: Connection }) {
         <DocumentView connectionId={cid} dbId={activeDb.id} readOnly={activeDb.read_only} />
       ) : (
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          <ObjectExplorer
-            engine={activeDb.engine}
-            objects={objects}
-            schemaColumns={schemaColumns}
-            selectedObject={
-              tab === 'source' && selectedRoutine
-                ? selectedRoutine
-                : selectedTable
-                  ? { schema: selectedTable.schema, name: selectedTable.table, kind: 'table' }
-                  : null
-            }
-            canSwitchDb={activeDb.engine !== 'sqlite'}
-            onSwitchDb={(db) => void switchDatabase(db)}
-            onRefresh={() => void loadObjects(activeDb.id)}
-            onOpenObject={openObject}
-            onOpenQuickJump={() => setShowQuickJump(true)}
-            onOpenSearchData={() => setShowSearchData(true)}
-            onOpenSchemaDiff={() => setShowSchemaDiff(true)}
-            onOpenDesigner={(schema, table) =>
-              setDesignerTarget({ schema, name: table, kind: 'table', mode: 'designer' })
-            }
-            onOpenTableAction={(schema, name, kind) =>
-              setDesignerTarget({ schema, name, kind, mode: 'action' })
-            }
-            onGenerateSql={generateSql}
-          />
+          <ResizableSidebar
+            label="Schema sidebar"
+            width={sqlSidebar.width}
+            collapsed={sqlSidebar.collapsed}
+            config={sqlSidebar.config}
+            onWidthChange={sqlSidebar.setWidth}
+            onCollapseChange={sqlSidebar.setCollapsed}
+            onResetWidth={sqlSidebar.resetWidth}
+          >
+            <ObjectExplorer
+              engine={activeDb.engine}
+              objects={objects}
+              schemaColumns={schemaColumns}
+              selectedObject={
+                tab === 'source' && selectedRoutine
+                  ? selectedRoutine
+                  : selectedTable
+                    ? { schema: selectedTable.schema, name: selectedTable.table, kind: 'table' }
+                    : null
+              }
+              canSwitchDb={activeDb.engine !== 'sqlite'}
+              onSwitchDb={(db) => void switchDatabase(db)}
+              onRefresh={() => void loadObjects(activeDb.id)}
+              onOpenObject={openObject}
+              onOpenQuickJump={() => setShowQuickJump(true)}
+              onOpenSearchData={() => setShowSearchData(true)}
+              onOpenSchemaDiff={() => setShowSchemaDiff(true)}
+              onOpenDesigner={(schema, table) =>
+                setDesignerTarget({ schema, name: table, kind: 'table', mode: 'designer' })
+              }
+              onOpenTableAction={(schema, name, kind) =>
+                setDesignerTarget({ schema, name, kind, mode: 'action' })
+              }
+              onGenerateSql={generateSql}
+              onCollapse={() => sqlSidebar.setCollapsed(true)}
+            />
+          </ResizableSidebar>
 
           {/* Main workspace */}
           <section className="flex min-w-0 flex-1 flex-col overflow-hidden">
             <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5">
+              {sqlSidebar.collapsed && (
+                <SidebarExpandButton text="Schema" onClick={() => sqlSidebar.setCollapsed(false)} />
+              )}
               <Segmented
                 label="Database view"
                 name="db-tab"

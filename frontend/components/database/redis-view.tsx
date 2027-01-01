@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { api } from '@/lib/api'
 import { copyText } from '@/lib/clipboard'
 import { formatBytes } from '@/lib/db-format'
+import { useSidebarLayout } from '@/lib/db-layout'
 import type {
   RedisCommandResult,
   RedisInfoSummary,
@@ -16,6 +17,12 @@ import { Dialog } from '../ui/dialog'
 import { ErrorNote, Notice } from '../ui/error-note'
 import { Field, inputClass, Select } from '../ui/field'
 import { Segmented } from '../ui/segmented'
+import {
+  ResizableSidebar,
+  SidebarCollapseButton,
+  SidebarExpandButton,
+  useSidebarToggleShortcut,
+} from './resizable-sidebar'
 
 type RedisTab = 'keys' | 'command' | 'info'
 
@@ -74,6 +81,8 @@ export function RedisView({
   const [note, setNote] = useState<string | null>(null)
   const action = useAction()
   const keyAction = useAction()
+  const sidebar = useSidebarLayout('redis')
+  useSidebarToggleShortcut(sidebar.toggleCollapsed, tab === 'keys')
 
   async function scan(reset: boolean, matchOverride?: string, typeOverride?: string) {
     const matchVal = matchOverride ?? pattern
@@ -234,6 +243,9 @@ export function RedisView({
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5">
+        {tab === 'keys' && sidebar.collapsed && (
+          <SidebarExpandButton text="Keys" onClick={() => sidebar.setCollapsed(false)} />
+        )}
         <Segmented
           label="Redis view"
           name="redis-tab"
@@ -261,7 +273,20 @@ export function RedisView({
 
       {tab === 'keys' && (
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          <aside className="flex w-80 shrink-0 flex-col border-r bg-raised max-md:w-56">
+          <ResizableSidebar
+            label="Keys sidebar"
+            width={sidebar.width}
+            collapsed={sidebar.collapsed}
+            config={sidebar.config}
+            mobileClassName="max-md:w-56"
+            onWidthChange={sidebar.setWidth}
+            onCollapseChange={sidebar.setCollapsed}
+            onResetWidth={sidebar.resetWidth}
+          >
+            <div className="flex items-center justify-between gap-2 border-b px-2.5 py-1.5">
+              <span className="text-xs font-semibold">Keys</span>
+              <SidebarCollapseButton label="Collapse keys sidebar" onClick={() => sidebar.setCollapsed(true)} />
+            </div>
             <form
               onSubmit={(e) => {
                 e.preventDefault()
@@ -275,7 +300,7 @@ export function RedisView({
                   value={pattern}
                   onChange={(e) => setPattern(e.target.value)}
                   placeholder="user:*"
-                  className={`${inputClass} h-7! flex-1 font-mono text-xs`}
+                  className={`${inputClass} h-7! min-w-0 flex-1 font-mono text-xs`}
                 />
                 <Button type="submit" size="sm" busy={action.busy === 'scan'}>
                   SCAN
@@ -299,21 +324,21 @@ export function RedisView({
                 <option value="stream">stream</option>
               </Select>
             </form>
-            <div className="min-h-0 flex-1 overflow-y-auto p-1.5">
+            <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto p-1.5">
               {!keys.length ? (
                 <p className="p-2 text-xs text-muted">No matching keys returned in this SCAN batch.</p>
               ) : (
-                <ul className="grid gap-0.5">
+                <ul className="flex flex-col gap-0.5">
                   {keys.map((item) => (
-                    <li key={item.key}>
+                    <li key={item.key} className="min-w-0">
                       <button
                         type="button"
                         onClick={() => void inspect(item.key)}
-                        className={`flex w-full items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs ${
+                        className={`flex w-full min-w-0 items-center justify-between gap-2 rounded px-2 py-1 text-left text-xs ${
                           selectedKey === item.key ? 'bg-accent-wash font-semibold' : 'hover:bg-hover'
                         }`}
                       >
-                        <span className="truncate font-mono">{item.key}</span>
+                        <span className="min-w-0 truncate font-mono">{item.key}</span>
                         <span className="shrink-0 font-mono text-[10px] text-muted">{item.type}</span>
                       </button>
                     </li>
@@ -329,7 +354,7 @@ export function RedisView({
             <p className="border-t px-2 py-1 text-[11px] text-muted">
               Uses non-blocking SCAN — never KEYS *.
             </p>
-          </aside>
+          </ResizableSidebar>
 
           <section className="flex min-w-0 flex-1 flex-col overflow-auto p-4">
             {keyAction.error && <ErrorNote error={keyAction.error} className="mb-3" />}
