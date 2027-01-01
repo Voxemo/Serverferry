@@ -5,13 +5,14 @@ import type { Connection } from './types'
  * The place in the app lives in the URL hash: #/10.0.0.10:22/history?project=abc&view=backups
  * It names the server, not this browser's connection id, so a link also works for a teammate.
  */
-export type Tab = 'services' | 'containers' | 'systemctl' | 'files' | 'git' | 'terminal' | 'history'
+export type Tab = 'services' | 'containers' | 'systemctl' | 'files' | 'git' | 'database' | 'terminal' | 'history'
 export const TABS: { id: Tab; label: string }[] = [
   { id: 'services', label: 'Services' },
   { id: 'containers', label: 'Containers' },
   { id: 'systemctl', label: 'Systemctl' },
   { id: 'files', label: 'Files' },
   { id: 'git', label: 'Git' },
+  { id: 'database', label: 'Database' },
   { id: 'terminal', label: 'Terminal' },
   { id: 'history', label: 'History' },
 ]

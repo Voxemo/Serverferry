@@ -14,9 +14,22 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from app.config import settings
 from app.db import engine
 from app.errors import AppError, database_down, is_database_down
-from app.routes import admin, auth, connections, containers, deployments, files, git, services, units, ws
+from app.routes import (
+    admin,
+    auth,
+    connections,
+    containers,
+    database,
+    deployments,
+    files,
+    git,
+    services,
+    units,
+    ws,
+)
 from app.schemas import ErrorCode, ErrorResponse
 from app.services import access_log
+from app.services.db_sessions import db_sessions
 from app.ssh.session_manager import sessions
 
 log = logging.getLogger(__name__)
@@ -101,6 +114,7 @@ async def lifespan(_: FastAPI):
     maintenance = asyncio.create_task(access_log.maintain(await access_log.start_up()))
     yield
     maintenance.cancel()
+    await db_sessions.close_all()
     await sessions.close_all()
     await engine.dispose()
 
@@ -108,7 +122,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="Serverferry", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(OriginCheck)
 
-for module in (auth, connections, services, deployments, containers, units, files, git, admin):
+for module in (auth, connections, services, deployments, containers, database, units, files, git, admin):
     app.include_router(module.router, prefix="/api")
 app.include_router(ws.router)
 

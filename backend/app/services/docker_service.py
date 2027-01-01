@@ -12,6 +12,8 @@ from app.schemas import (
     Container,
     ContainerAction,
     DatabaseInfo,
+    DbDiscovered,
+    DbEngine,
     ErrorCode,
     ServicesChangedEvent,
 )
@@ -26,34 +28,124 @@ FORMAT = (
 )
 
 
-# Images that are, or are built on, the official Postgres image.
+# Images that are, or are built on, common database images.
 POSTGRES_IMAGE = re.compile(r"(postgres|postgresql|postgis|timescaledb|timescaledb-ha|pgvector|spilo-?\d*)")
+MYSQL_IMAGE = re.compile(r"(mysql|percona|percona-server)")
+MARIADB_IMAGE = re.compile(r"(mariadb)")
+REDIS_IMAGE = re.compile(r"(redis|valkey|keydb)")
+MONGO_IMAGE = re.compile(r"(mongo|mongodb)")
+CLICKHOUSE_IMAGE = re.compile(r"(clickhouse|clickhouse-server)")
+
 USER_VARS, DATABASE_VARS = ("POSTGRES_USER", "POSTGRESQL_USERNAME"), ("POSTGRES_DB", "POSTGRESQL_DATABASE")
-# Filtered on the server: no other variable, least of all the password, is ever sent to this app.
+MYSQL_USER_VARS, MYSQL_DB_VARS = ("MYSQL_USER", "MARIADB_USER"), ("MYSQL_DATABASE", "MARIADB_DATABASE")
+ALL_SAFE_VARS = USER_VARS + DATABASE_VARS + MYSQL_USER_VARS + MYSQL_DB_VARS + (
+    "MONGO_INITDB_ROOT_USERNAME", "CLICKHOUSE_USER", "CLICKHOUSE_DB",
+)
+# Filtered on the server: no other variable, least of all passwords, is ever sent to this app.
 DATABASES = f"""
 ids=$(docker ps -aq --no-trunc ONLY) || exit 1
 [ -z "$ids" ] || docker inspect --format '@{{{{.Id}}}} {{{{.Config.Image}}}}{{{{range .Config.Env}}}}{{{{println}}}}\
-{{{{.}}}}{{{{end}}}}' $ids 2>/dev/null | grep -E '^@[0-9a-f]{{64}} |^PGDATA=|^({"|".join(USER_VARS + DATABASE_VARS)})='
+{{{{.}}}}{{{{end}}}}' $ids 2>/dev/null | grep -E '^@[0-9a-f]{{64}} |^PGDATA=|^({"|".join(ALL_SAFE_VARS)})='
 """
 
 
 FOUND = "{{.Id}} {{.Name}} {{.Config.Image}}"
 
+DEFAULT_PORTS: dict[DbEngine, int] = {
+    "postgres": 5432,
+    "mysql": 3306,
+    "mariadb": 3306,
+    "redis": 6379,
+    "mongodb": 27017,
+    "clickhouse": 9000,
+}
 
-def find_databases(text: str) -> dict[str, DatabaseInfo]:
-    """Container id -> how to log in with psql. An own image counts if it has PGDATA, which it inherits from the
-    official one; POSTGRES_USER alone does not, because applications use that name for their client settings too."""
-    found = {}
+
+def detect_engine(image: str, env: dict[str, str]) -> DbEngine | None:
+    name = split_ref(image).repo.rpartition("/")[2].lower()
+    if POSTGRES_IMAGE.fullmatch(name) or "PGDATA" in env:
+        return "postgres"
+    if MARIADB_IMAGE.fullmatch(name):
+        return "mariadb"
+    if MYSQL_IMAGE.fullmatch(name):
+        return "mysql"
+    if REDIS_IMAGE.fullmatch(name):
+        return "redis"
+    if MONGO_IMAGE.fullmatch(name):
+        return "mongodb"
+    if CLICKHOUSE_IMAGE.fullmatch(name):
+        return "clickhouse"
+    return None
+
+
+def _suggest_login(engine: DbEngine, env: dict[str, str]) -> tuple[str | None, str | None]:
+    if engine == "postgres":
+        user = next((env[name] for name in USER_VARS if env.get(name)), "postgres")
+        db = next((env[name] for name in DATABASE_VARS if env.get(name)), user)
+        return user, db
+    if engine in ("mysql", "mariadb"):
+        user = next((env[name] for name in MYSQL_USER_VARS if env.get(name)), "root")
+        db = next((env[name] for name in MYSQL_DB_VARS if env.get(name)), "") or None
+        return user, db
+    if engine == "mongodb":
+        return env.get("MONGO_INITDB_ROOT_USERNAME") or None, "admin"
+    if engine == "clickhouse":
+        return env.get("CLICKHOUSE_USER") or "default", env.get("CLICKHOUSE_DB") or "default"
+    return None, "0"
+
+
+def find_all_databases(text: str) -> dict[str, tuple[DbEngine, str | None, str | None]]:
+    """Container id -> (engine, suggested_user, suggested_db). Never reads password variables."""
+    found: dict[str, tuple[DbEngine, str | None, str | None]] = {}
     for block in re.split(r"^@", text, flags=re.MULTILINE)[1:]:
         (head, *lines) = block.splitlines()
         container_id, _, image = head.partition(" ")
-        env = dict(line.split("=", 1) for line in lines)
-        if not POSTGRES_IMAGE.fullmatch(split_ref(image).repo.rpartition("/")[2]) and "PGDATA" not in env:
+        env = dict(line.split("=", 1) for line in lines if "=" in line)
+        engine = detect_engine(image, env)
+        if engine is None:
             continue
-        user = next((env[name] for name in USER_VARS if env.get(name)), "postgres")
-        found[container_id] = DatabaseInfo(
-            username=user, database=next((env[name] for name in DATABASE_VARS if env.get(name)), user))
+        user, db = _suggest_login(engine, env)
+        found[container_id] = (engine, user, db)
     return found
+
+
+def find_databases(text: str) -> dict[str, DatabaseInfo]:
+    """Postgres container id -> how to log in with psql."""
+    found = {}
+    for container_id, (engine, user, db) in find_all_databases(text).items():
+        if engine == "postgres" and user and db:
+            found[container_id] = DatabaseInfo(username=user, database=db)
+    return found
+
+
+async def discover_databases(conn: InstanceConnection) -> list[DbDiscovered]:
+    listing, details = await asyncio.gather(
+        conn.runner.run(f"docker ps -a --no-trunc --format {quote(FORMAT)}", timeout=30),
+        conn.runner.run(DATABASES.replace("ONLY", ""), timeout=30),
+    )
+    if listing.exit_code:
+        # Servers without Docker can still connect manually over SSH tunnel.
+        return []
+    detected = find_all_databases(details.stdout)
+    out: list[DbDiscovered] = []
+    for line in listing.stdout.splitlines():
+        item = json.loads(line)
+        info = detected.get(item["id"])
+        if not info:
+            continue
+        engine, user, db = info
+        out.append(DbDiscovered(
+            container_id=item["id"],
+            container_name=item["name"],
+            image=item["image"],
+            engine=engine,
+            state=item["state"],
+            ports=item["ports"],
+            suggested_user=user,
+            suggested_database=db,
+            suggested_port=DEFAULT_PORTS.get(engine),
+        ))
+    return sorted(out, key=lambda entry: (entry.state != "running", entry.engine, entry.container_name))
 
 
 async def list_containers(conn: InstanceConnection, container_id: str | None = None) -> list[Container]:

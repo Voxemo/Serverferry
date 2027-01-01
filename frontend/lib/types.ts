@@ -43,6 +43,12 @@ export type ErrorCode =
   | 'deploy_locked'
   | 'second_copy'
   | 'crane_install_failed'
+  | 'db_connection_failed'
+  | 'db_read_only'
+  | 'db_query_failed'
+  | 'db_query_cancelled'
+  | 'db_conflict'
+  | 'db_tunnel_blocked'
   | 'invalid_request'
   | 'origin_rejected'
   | 'database_unavailable'
@@ -65,6 +71,494 @@ export interface UserSession {
 export interface UserSessionStatus {
   user: UserSession | null
   has_users: boolean
+}
+
+// --- database client
+
+export type DbEngine = 'postgres' | 'mysql' | 'mariadb' | 'sqlite' | 'redis' | 'mongodb' | 'clickhouse'
+export type DbObjectKind = 'table' | 'view' | 'materialized_view' | 'sequence' | 'function' | 'trigger'
+export type DbFilterOp =
+  | '=' | '!=' | '>' | '>=' | '<' | '<=' | 'like' | 'ilike' | 'in' | 'not_in' | 'is_null' | 'is_not_null'
+export type DbRiskKind =
+  | 'drop' | 'truncate' | 'alter' | 'delete_all' | 'update_all' | 'grant' | 'explain_write' | 'multi_write'
+export type DbExportFormat = 'csv' | 'tsv' | 'json' | 'jsonl' | 'sql' | 'html' | 'ascii'
+export type DbTableActionKind =
+  | 'truncate'
+  | 'refresh_mv'
+  | 'vacuum_analyze'
+  | 'reset_sequence'
+  | 'add_column'
+  | 'drop_column'
+  | 'rename_column'
+  | 'add_index'
+  | 'drop_index'
+
+export interface DbCapabilities {
+  engine: DbEngine
+  supports_sql: boolean
+  supports_transactions: boolean
+  supports_explain: boolean
+  supports_fk: boolean
+  supports_ddl: boolean
+  supports_cancel: boolean
+  supports_dump: boolean
+  supports_edit: boolean
+}
+
+export interface DbDiscovered {
+  container_id: string
+  container_name: string
+  image: string
+  engine: DbEngine
+  state: string
+  ports: string
+  suggested_user: string | null
+  suggested_database: string | null
+  suggested_port: number | null
+}
+
+export interface DbConnectRequest {
+  engine: DbEngine
+  container_id?: string | null
+  host?: string | null
+  port?: number | null
+  username: string
+  password: string
+  database: string
+  read_only: boolean
+  label?: string | null
+}
+
+export interface DbConnection {
+  id: string
+  engine: DbEngine
+  label: string
+  container_id: string | null
+  host: string
+  port: number
+  username: string
+  database: string
+  read_only: boolean
+  server_version: string | null
+  via: 'tunnel' | 'direct'
+  connected_at: string
+  capabilities: DbCapabilities
+}
+
+export interface DbObjectSummary {
+  schema_name: string
+  name: string
+  kind: DbObjectKind
+  row_estimate: number | null
+  size_bytes: number | null
+  index_bytes: number | null
+  total_bytes: number | null
+  table_name?: string | null
+  signature?: string | null
+  language?: string | null
+}
+
+export interface DbRoutineDetail {
+  schema_name: string
+  name: string
+  kind: DbObjectKind
+  language: string | null
+  return_type: string | null
+  args: string | null
+  table_name: string | null
+  ddl: string
+}
+
+export interface DbSchemaColumnsResponse {
+  schema_name: string
+  columns: Record<string, DbColumnInfo[]>
+}
+
+export interface DbFormatResponse {
+  sql: string
+}
+
+export interface DbTableActionRequest {
+  action: DbTableActionKind
+  schema_name: string
+  name: string
+  dry_run: boolean
+  column_name?: string | null
+  new_name?: string | null
+  data_type?: string | null
+  nullable?: boolean
+  default_expr?: string | null
+  index_name?: string | null
+  index_columns?: string[]
+  index_unique?: boolean
+  cascade?: boolean
+  sequence_value?: number | null
+}
+
+export interface DbTableActionResult {
+  dry_run: boolean
+  executed: boolean
+  statements: string[]
+  message: string
+}
+
+export interface DbSearchDataRequest {
+  schema_name: string
+  query: string
+  max_tables?: number
+  max_hits_per_table?: number
+  case_sensitive?: boolean
+}
+
+export interface DbSearchDataHit {
+  schema_name: string
+  table: string
+  column: string
+  pk: Record<string, unknown>
+  preview: string
+}
+
+export interface DbSearchDataResponse {
+  hits: DbSearchDataHit[]
+  tables_scanned: number
+  truncated: boolean
+  duration_ms: number
+}
+
+export interface DbSchemaDiffRequest {
+  source_schema: string
+  target_schema: string
+  target_db_id?: string | null
+}
+
+export interface DbColumnDiffItem {
+  name: string
+  status: 'added' | 'removed' | 'changed'
+  source_type: string | null
+  target_type: string | null
+  detail: string | null
+}
+
+export interface DbTableDiffItem {
+  table: string
+  status: 'added' | 'removed' | 'changed'
+  columns: DbColumnDiffItem[]
+  indexes_added: string[]
+  indexes_removed: string[]
+  fks_added: string[]
+  fks_removed: string[]
+}
+
+export interface DbSchemaDiffResponse {
+  source_label: string
+  target_label: string
+  tables: DbTableDiffItem[]
+  identical: boolean
+  summary: string
+}
+
+export interface DbSchemaObjects {
+  database: string
+  databases: string[]
+  schemas: string[]
+  objects: DbObjectSummary[]
+}
+
+export interface DbColumnInfo {
+  name: string
+  data_type: string
+  nullable: boolean
+  default: string | null
+  is_pk: boolean
+  is_unique: boolean
+  is_generated: boolean
+  comment: string | null
+}
+
+export interface DbForeignKey {
+  name: string
+  column: string
+  ref_schema: string
+  ref_table: string
+  ref_column: string
+  on_update: string | null
+  on_delete: string | null
+}
+
+export interface DbIndexInfo {
+  name: string
+  columns: string[]
+  unique: boolean
+  primary: boolean
+  method: string
+  size_bytes: number | null
+  scans: number | null
+  definition: string
+}
+
+export interface DbConstraintInfo {
+  name: string
+  kind: string
+  definition: string
+}
+
+export interface DbTableStructure {
+  schema_name: string
+  name: string
+  kind: DbObjectKind
+  columns: DbColumnInfo[]
+  primary_key: string[]
+  foreign_keys: DbForeignKey[]
+  referenced_by: DbForeignKey[]
+  indexes: DbIndexInfo[]
+  constraints: DbConstraintInfo[]
+  ddl: string
+  row_estimate: number | null
+  total_bytes: number | null
+}
+
+export interface DbErEdge {
+  name: string
+  from_schema: string
+  from_table: string
+  from_column: string
+  to_schema: string
+  to_table: string
+  to_column: string
+}
+
+export interface DbErTable {
+  schema_name: string
+  name: string
+  columns: DbColumnInfo[]
+}
+
+export interface DbErGraph {
+  schema_name: string
+  tables: DbErTable[]
+  edges: DbErEdge[]
+  mermaid: string
+}
+
+export interface DbFilter {
+  column: string
+  op: DbFilterOp
+  value?: unknown
+}
+
+export interface DbSort {
+  column: string
+  direction: 'asc' | 'desc'
+}
+
+export interface DbBrowseRequest {
+  schema_name: string
+  table: string
+  filters?: DbFilter[]
+  where_sql?: string | null
+  sorts?: DbSort[]
+  limit?: number
+  offset?: number
+  count_exact?: boolean
+}
+
+export interface DbResultColumn {
+  name: string
+  data_type: string
+}
+
+export interface DbQueryResult {
+  columns: DbResultColumn[]
+  rows: unknown[][]
+  row_count: number
+  total_count: number | null
+  has_more: boolean
+  duration_ms: number
+  command_tag: string | null
+  truncated: boolean
+  query_id: string | null
+  notice: string | null
+}
+
+export type DbEditOp =
+  | { kind: 'insert'; values: Record<string, unknown> }
+  | { kind: 'update'; pk: Record<string, unknown>; original: Record<string, unknown>; changes: Record<string, unknown> }
+  | { kind: 'delete'; pk: Record<string, unknown>; original: Record<string, unknown> }
+
+export interface DbEditsRequest {
+  schema_name: string
+  table: string
+  ops: DbEditOp[]
+}
+
+export interface DbEditsPreview {
+  statements: string[]
+  count: number
+}
+
+export interface DbEditsResult {
+  committed: boolean
+  affected: number
+  statements: string[]
+  duration_ms: number
+}
+
+export interface DbRiskWarning {
+  kind: DbRiskKind
+  message: string
+  statement: string
+  affected_estimate: number | null
+}
+
+export interface DbQueryResponse {
+  blocked: boolean
+  warnings: DbRiskWarning[]
+  results: DbQueryResult[]
+}
+
+export interface DbExplainResult {
+  plan: unknown
+  raw: string
+  execution_ms: number | null
+  planning_ms: number | null
+  warnings: DbRiskWarning[]
+}
+
+export interface DbActiveQuery {
+  pid: string
+  username: string | null
+  database: string | null
+  state: string | null
+  wait_event: string | null
+  duration_seconds: number | null
+  client_addr: string | null
+  blocked_by: string[]
+  query: string
+  is_self: boolean
+}
+
+export interface DbExportRequest {
+  schema_name?: string | null
+  table?: string | null
+  sql?: string | null
+  filters?: DbFilter[]
+  where_sql?: string | null
+  sorts?: DbSort[]
+  format: DbExportFormat
+  neutralize_formulas?: boolean
+  on_conflict_nothing?: boolean
+  batch_size?: number
+}
+
+export interface DbImportRequest {
+  schema_name: string
+  table: string
+  format: 'csv' | 'json'
+  content: string
+  column_map?: Record<string, string>
+  dry_run: boolean
+  empty_as_null?: boolean
+}
+
+export interface DbImportResult {
+  ok: boolean
+  dry_run: boolean
+  row_count: number
+  columns: string[]
+  preview_rows: unknown[][]
+  errors: string[]
+  duration_ms: number
+}
+
+// --- redis
+
+export interface RedisKeySummary {
+  key: string
+  type: string
+  ttl: number
+}
+
+export interface RedisScanResult {
+  cursor: number
+  keys: RedisKeySummary[]
+  done: boolean
+  dbsize: number
+}
+
+export interface RedisKeyDetail {
+  key: string
+  type: string
+  ttl: number
+  memory_bytes: number | null
+  size: number
+  value: unknown
+  truncated: boolean
+}
+
+export interface RedisSetKeyRequest {
+  key: string
+  type: 'string' | 'hash' | 'list' | 'set' | 'zset'
+  value: unknown
+  ttl?: number | null
+}
+
+export interface RedisInfoSummary {
+  version: string
+  mode: string
+  uptime_seconds: number
+  connected_clients: number
+  used_memory_human: string
+  used_memory_bytes: number
+  maxmemory_human: string
+  dbsize: number
+  hit_rate_pct: number | null
+  ops_per_sec: number
+  role: string
+}
+
+export interface RedisCommandResult {
+  command: string
+  result: unknown
+  duration_ms: number
+}
+
+// --- mongodb
+
+export interface MongoCollectionInfo {
+  name: string
+  document_count: number
+  size_bytes: number | null
+  index_count: number | null
+}
+
+export interface MongoCollectionsResponse {
+  database: string
+  databases: string[]
+  collections: MongoCollectionInfo[]
+}
+
+export interface MongoFindRequest {
+  collection: string
+  filter?: Record<string, unknown>
+  projection?: Record<string, unknown> | null
+  sort?: Record<string, number>
+  skip?: number
+  limit?: number
+}
+
+export interface MongoFindResult {
+  documents: Record<string, unknown>[]
+  count: number
+  total_count: number
+  has_more: boolean
+  duration_ms: number
+}
+
+export interface MongoIndexInfo {
+  name: string
+  keys: { field: string; direction: string }[]
+  unique: boolean
+  sparse: boolean
 }
 
 export interface ErrorInfo {

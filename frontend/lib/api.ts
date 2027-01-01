@@ -77,6 +77,103 @@ export const api = {
   authChangePassword: (current_password: string, new_password: string) =>
     post<T.UserSession>('/auth/password', { current_password, new_password }),
   session: () => get<void>('/session'),
+
+  dbDiscover: (cid: string) => get<T.DbDiscovered[]>(`${conn(cid)}/db/discover`),
+  dbConnections: (cid: string) => get<T.DbConnection[]>(`${conn(cid)}/db/connections`),
+  dbConnect: (cid: string, body: T.DbConnectRequest) => post<T.DbConnection>(`${conn(cid)}/db/connections`, body),
+  dbDisconnect: (cid: string, dbId: string) => request<void>('DELETE', `${conn(cid)}/db/connections/${e(dbId)}`),
+  dbSetMode: (cid: string, dbId: string, read_only: boolean) =>
+    request<T.DbConnection>('PATCH', `${conn(cid)}/db/connections/${e(dbId)}/mode`, { read_only }),
+  dbObjects: (cid: string, dbId: string) =>
+    get<T.DbSchemaObjects>(`${conn(cid)}/db/connections/${e(dbId)}/objects`),
+  dbStructure: (cid: string, dbId: string, schema_name: string, table: string) =>
+    get<T.DbTableStructure>(
+      `${conn(cid)}/db/connections/${e(dbId)}/structure?schema_name=${e(schema_name)}&table=${e(table)}`,
+    ),
+  dbEr: (cid: string, dbId: string, schema_name: string) =>
+    get<T.DbErGraph>(`${conn(cid)}/db/connections/${e(dbId)}/er?schema_name=${e(schema_name)}`),
+  dbBrowse: (cid: string, dbId: string, body: T.DbBrowseRequest) =>
+    post<T.DbQueryResult>(`${conn(cid)}/db/connections/${e(dbId)}/browse`, body),
+  dbPreviewEdits: (cid: string, dbId: string, body: T.DbEditsRequest) =>
+    post<T.DbEditsPreview>(`${conn(cid)}/db/connections/${e(dbId)}/edits/preview`, body),
+  dbCommitEdits: (cid: string, dbId: string, body: T.DbEditsRequest) =>
+    post<T.DbEditsResult>(`${conn(cid)}/db/connections/${e(dbId)}/edits/commit`, body),
+  dbQuery: (
+    cid: string,
+    dbId: string,
+    body: { sql: string; query_id?: string; limit?: number; confirm_risk?: boolean; dry_run_count?: boolean },
+  ) => post<T.DbQueryResponse>(`${conn(cid)}/db/connections/${e(dbId)}/query`, body),
+  dbCancelQuery: (cid: string, dbId: string, queryId: string) =>
+    post<{ cancelled: boolean }>(`${conn(cid)}/db/connections/${e(dbId)}/query/${e(queryId)}/cancel`),
+  dbExplain: (cid: string, dbId: string, body: { sql: string; analyze?: boolean; confirm_write?: boolean }) =>
+    post<T.DbExplainResult>(`${conn(cid)}/db/connections/${e(dbId)}/explain`, body),
+  dbActivity: (cid: string, dbId: string) =>
+    get<T.DbActiveQuery[]>(`${conn(cid)}/db/connections/${e(dbId)}/activity`),
+  dbStopActivity: (cid: string, dbId: string, pid: string, terminate = false) =>
+    post<{ stopped: boolean }>(
+      `${conn(cid)}/db/connections/${e(dbId)}/activity/${e(pid)}/cancel?terminate=${terminate}`,
+    ),
+  dbImport: (cid: string, dbId: string, body: T.DbImportRequest) =>
+    post<T.DbImportResult>(`${conn(cid)}/db/connections/${e(dbId)}/import`, body),
+  dbRoutine: (cid: string, dbId: string, schema_name: string, name: string, kind: T.DbObjectKind, signature?: string | null) =>
+    get<T.DbRoutineDetail>(
+      `${conn(cid)}/db/connections/${e(dbId)}/routine?schema_name=${e(schema_name)}&name=${e(name)}&kind=${e(kind)}${signature !== undefined && signature !== null ? `&signature=${e(signature)}` : ''}`,
+    ),
+  dbSchemaColumns: (cid: string, dbId: string, schema_name: string) =>
+    get<T.DbSchemaColumnsResponse>(`${conn(cid)}/db/connections/${e(dbId)}/schema-columns?schema_name=${e(schema_name)}`),
+  dbFormatSql: (cid: string, dbId: string, sql: string) =>
+    post<T.DbFormatResponse>(`${conn(cid)}/db/connections/${e(dbId)}/format`, { sql }),
+  dbSwitchDatabase: (cid: string, dbId: string, database: string) =>
+    post<T.DbConnection>(`${conn(cid)}/db/connections/${e(dbId)}/switch-database`, { database }),
+  dbTableAction: (cid: string, dbId: string, body: T.DbTableActionRequest) =>
+    post<T.DbTableActionResult>(`${conn(cid)}/db/connections/${e(dbId)}/table-action`, body),
+  dbSearchData: (cid: string, dbId: string, body: T.DbSearchDataRequest) =>
+    post<T.DbSearchDataResponse>(`${conn(cid)}/db/connections/${e(dbId)}/search-data`, body),
+  dbSchemaDiff: (cid: string, dbId: string, body: T.DbSchemaDiffRequest) =>
+    post<T.DbSchemaDiffResponse>(`${conn(cid)}/db/connections/${e(dbId)}/schema-diff`, body),
+  dbExportUrl: (cid: string, dbId: string) => `/api${conn(cid)}/db/connections/${e(dbId)}/export`,
+  dbDumpUrl: (cid: string, dbId: string, schema?: string) =>
+    `/api${conn(cid)}/db/connections/${e(dbId)}/dump${schema ? `?schema_name=${e(schema)}` : ''}`,
+
+  redisScan: (cid: string, dbId: string, opts: { cursor?: number; match?: string; count?: number; key_type?: string } = {}) => {
+    const params = new URLSearchParams()
+    if (opts.cursor !== undefined) params.set('cursor', String(opts.cursor))
+    if (opts.match) params.set('match', opts.match)
+    if (opts.count !== undefined) params.set('count', String(opts.count))
+    if (opts.key_type) params.set('key_type', opts.key_type)
+    const qs = params.toString()
+    return get<T.RedisScanResult>(`${conn(cid)}/db/connections/${e(dbId)}/redis/scan${qs ? `?${qs}` : ''}`)
+  },
+  redisGetKey: (cid: string, dbId: string, key: string) =>
+    get<T.RedisKeyDetail>(`${conn(cid)}/db/connections/${e(dbId)}/redis/key?key=${e(key)}`),
+  redisSetKey: (cid: string, dbId: string, body: T.RedisSetKeyRequest) =>
+    request<T.RedisKeyDetail>('PUT', `${conn(cid)}/db/connections/${e(dbId)}/redis/key`, body),
+  redisSetTtl: (cid: string, dbId: string, key: string, ttl: number | null) =>
+    request<{ ttl: number }>('PATCH', `${conn(cid)}/db/connections/${e(dbId)}/redis/ttl`, { key, ttl }),
+  redisDeleteKey: (cid: string, dbId: string, key: string) =>
+    request<{ deleted: boolean }>('DELETE', `${conn(cid)}/db/connections/${e(dbId)}/redis/key?key=${e(key)}`),
+  redisInfo: (cid: string, dbId: string) =>
+    get<T.RedisInfoSummary>(`${conn(cid)}/db/connections/${e(dbId)}/redis/info`),
+  redisCommand: (cid: string, dbId: string, command: string) =>
+    post<T.RedisCommandResult>(`${conn(cid)}/db/connections/${e(dbId)}/redis/command`, { command }),
+
+  mongoCollections: (cid: string, dbId: string) =>
+    get<T.MongoCollectionsResponse>(`${conn(cid)}/db/connections/${e(dbId)}/mongo/collections`),
+  mongoFind: (cid: string, dbId: string, body: T.MongoFindRequest) =>
+    post<T.MongoFindResult>(`${conn(cid)}/db/connections/${e(dbId)}/mongo/find`, body),
+  mongoIndexes: (cid: string, dbId: string, collection: string) =>
+    get<T.MongoIndexInfo[]>(`${conn(cid)}/db/connections/${e(dbId)}/mongo/indexes?collection=${e(collection)}`),
+  mongoInsert: (cid: string, dbId: string, collection: string, document: Record<string, unknown>) =>
+    post<Record<string, unknown>>(`${conn(cid)}/db/connections/${e(dbId)}/mongo/insert`, { collection, document }),
+  mongoUpdate: (cid: string, dbId: string, collection: string, doc_id: unknown, document: Record<string, unknown>) =>
+    request<Record<string, unknown>>('PUT', `${conn(cid)}/db/connections/${e(dbId)}/mongo/update`, {
+      collection,
+      doc_id,
+      document,
+    }),
+  mongoDelete: (cid: string, dbId: string, collection: string, doc_id: unknown) =>
+    post<{ deleted: boolean }>(`${conn(cid)}/db/connections/${e(dbId)}/mongo/delete`, { collection, doc_id }),
+  mongoExportUrl: (cid: string, dbId: string) => `/api${conn(cid)}/db/connections/${e(dbId)}/mongo/export`,
   settings: () => get<T.PublicSettings>('/settings'),
   /** Someone is using the app: restarts the idle timer of every connection. */
   activity: () => post<void>('/activity'),

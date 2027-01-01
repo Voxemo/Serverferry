@@ -57,7 +57,8 @@ export const GUIDE: HelpGroup[] = [
             <p>
               It also shows what runs on the server, starts and stops <A to="containers">containers</A> and{' '}
               <A to="systemctl">systemctl services</A>, reads their <A to="logs">logs</A>, edits{' '}
-              <A to="files">files</A>, updates <A to="git">git repositories</A> and opens a <A to="terminal">terminal</A>. The most common job is putting a new version online, so that comes first.
+              <A to="files">files</A>, updates <A to="git">git repositories</A>, inspects databases in the{' '}
+              <B>Database</B> tab and opens a <A to="terminal">terminal</A>. The most common job is putting a new version online, so that comes first.
             </p>
             <p>
               Say your web shop has a part called <C>api</C>. It runs version v2.4.0, and v2.4.1 has just been released. This
@@ -1064,6 +1065,68 @@ export const GUIDE: HelpGroup[] = [
               </li>
               <li>Read only protects you from slips. It can be switched off inside psql, so it is not a lock.</li>
             </Bullets>
+          </>
+        ),
+      },
+      {
+        id: 'database',
+        title: 'Database client',
+        body: (
+          <>
+            <p>
+              The <B>Database</B> tab connects directly to databases running on or reachable from your server — with no
+              extra agent, no open database ports, and zero telemetry. It supports{' '}
+              <B>PostgreSQL, MySQL, MariaDB, SQLite, ClickHouse, Redis / Valkey, and MongoDB</B>.
+            </p>
+            <h3>Safety by default</h3>
+            <Bullets>
+              <li>
+                Connections open <B>Read only</B>. Turn on Read / Write only when you intend to change data.
+              </li>
+              <li>
+                Passwords, tunnels, and query history stay in memory only and close automatically when you disconnect.
+              </li>
+              <li>
+                Activity history records who connected, which table, collection, or key was touched, and counts — never
+                passwords, values, or query text.
+              </li>
+              <li>
+                Risky SQL (<C>DROP</C>, <C>TRUNCATE</C>, <C>DELETE</C> or <C>UPDATE</C> without <C>WHERE</C>) warns
+                first and can estimate how many rows match.
+              </li>
+            </Bullets>
+            <h3>What each engine offers</h3>
+            <Table
+              heads={['Engine', 'How it connects', 'Main features']}
+              widths={['24%', '30%', '46%']}
+              rows={[
+                [
+                  'PostgreSQL, MySQL, MariaDB',
+                  'SSH tunnel (auto-detected container or host & port)',
+                  'Collapsible schema tree (Tables, Views, Materialized views, Sequences, Functions & Triggers + Ctrl+K Quick Jump), database switcher, inline cell editing (Enter/Tab/Esc/NULL), right-click menu, Shift+Click aggregates, transposed view, column pinning/resizing, page-size & exact count button, SQL console with column autocomplete, Format SQL, multi-result tabs & quick charts, Table Designer & safe DDL preview, Find data, Schema diff, EXPLAIN with Seq Scan hints, Activity & locks, HTML/ASCII/CSV/JSON/SQL export with preview, dump download, CSV/JSON import.',
+                ],
+                [
+                  'SQLite',
+                  'Over SSH using Python sqlite3 (file path)',
+                  'Read-only URI mode=ro, browse/edit/preview, DDL, ER diagram, SQL console, EXPLAIN QUERY PLAN, export, dump, import.',
+                ],
+                [
+                  'ClickHouse',
+                  'SSH tunnel (native TCP, default port 9000)',
+                  'Schema/DDL browser, filter & sort, SQL console with EXPLAIN, active processes & KILL QUERY, CSV/JSON/JSONL/SQL export. Inline edits stay off for append-mostly tables.',
+                ],
+                [
+                  'Redis / Valkey',
+                  'SSH tunnel (default port 6379)',
+                  'Safe cursor SCAN (never KEYS *), inspect & edit string/hash/list/set/zset, TTL editor, delete confirm, server INFO, and read-only command allowlist.',
+                ],
+                [
+                  'MongoDB',
+                  'SSH tunnel (default port 27017)',
+                  'Collections & stats, JSON filter/sort/pagination (JS eval operators blocked), view/insert/edit/delete documents, indexes, Copy insertOne/insertMany, JSON/JSONL export.',
+                ],
+              ]}
+            />
           </>
         ),
       },

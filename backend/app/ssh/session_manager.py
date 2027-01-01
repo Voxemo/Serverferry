@@ -535,6 +535,9 @@ class InstanceConnection:
         self.logs.close()
         for terminal in list(self.terminals.values()):
             terminal.close()
+        from app.services.db_sessions import db_sessions
+
+        db_sessions.close_for_connection(self.id)
         if self._ssh:
             self._ssh.close()
         self._runner = None

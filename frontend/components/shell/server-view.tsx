@@ -8,6 +8,7 @@ import { remembered } from '@/lib/store'
 import { app } from '@/lib/app'
 import type { Connection, Project } from '@/lib/types'
 import { ContainersTab } from '../containers/containers-tab'
+import { DatabaseTab } from '../database/database-tab'
 import { DeployStrip } from '../deploy/deploy-strip'
 import { FilesTab } from '../files/files-tab'
 import { GitTab } from '../git/git-tab'
@@ -69,6 +70,7 @@ export function ServerView({ connection, route }: { connection: Connection; rout
         {route.tab === 'systemctl' && <SystemctlTab connection={connection} route={route} />}
         {route.tab === 'files' && <FilesTab key={cid} connection={connection} project={project} route={route} />}
         {route.tab === 'git' && <GitTab key={cid} connection={connection} project={project} route={route} />}
+        {route.tab === 'database' && <DatabaseTab key={cid} connection={connection} />}
         {route.tab === 'terminal' && <TerminalTab connection={connection} project={project} route={route} />}
         {route.tab === 'history' && <HistoryTab connection={connection} project={project} route={route} />}
       </main>

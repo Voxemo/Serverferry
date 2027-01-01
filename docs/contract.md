@@ -81,6 +81,25 @@ C = `/api/connections/{cid}`, P = `C/projects/{pid}`
 | GET C/git/commit?path= &sha= | -> GitCommitDetail |
 | GET C/git/diff?path= &file= &sha= &from= | -> GitDiff of one file: what `sha` changed; with `from`, from there to `sha`; without both, the changes not in a commit |
 | GET C/audit?limit=100 | -> AuditEntry[] |
+| GET C/db/discover | -> DbDiscovered[] (postgres, mysql, mariadb, redis, mongodb, clickhouse; never reads passwords) |
+| GET C/db/connections | -> DbConnection[] (`no-store`) |
+| POST C/db/connections | DbConnectRequest -> DbConnection (201). SSH tunnel; SSRF-checked; password in memory only |
+| DELETE C/db/connections/{db_id} | 204. Closes pool and tunnel |
+| PATCH C/db/connections/{db_id}/mode | DbModeRequest -> DbConnection |
+| GET C/db/connections/{db_id}/objects | -> DbSchemaObjects |
+| GET C/db/connections/{db_id}/structure?schema_name=&table= | -> DbTableStructure (columns, indexes, FKs, constraints, DDL) |
+| GET C/db/connections/{db_id}/er?schema_name= | -> DbErGraph (tables, FK edges, Mermaid source) |
+| POST C/db/connections/{db_id}/browse | DbBrowseRequest -> DbQueryResult |
+| POST C/db/connections/{db_id}/edits/preview | DbEditsRequest -> DbEditsPreview |
+| POST C/db/connections/{db_id}/edits/commit | DbEditsRequest -> DbEditsResult (atomic tx + optimistic-concurrency check) |
+| POST C/db/connections/{db_id}/query | DbQueryRequest -> DbQueryResponse (sqlglot risk checks + dry-run count) |
+| POST C/db/connections/{db_id}/query/{query_id}/cancel | -> `{cancelled}` |
+| POST C/db/connections/{db_id}/explain | DbExplainRequest -> DbExplainResult |
+| GET C/db/connections/{db_id}/activity | -> DbActiveQuery[] |
+| POST C/db/connections/{db_id}/activity/{pid}/cancel?terminate= | -> `{stopped}` |
+| POST C/db/connections/{db_id}/export | DbExportRequest -> streamed CSV/TSV/JSON/JSONL/SQL (`no-store`) |
+| GET C/db/connections/{db_id}/dump?schema_name= | streamed `pg_dump` (credentials via stdin 0600 temp `.pgpass`) |
+| POST C/db/connections/{db_id}/import | DbImportRequest -> DbImportResult (dry-run validation + atomic tx) |
 | GET C/terminals | -> Terminal[] |
 | POST C/terminals | TerminalRequest -> Terminal |
 | DELETE C/terminals/{tid} | 204 |
@@ -338,3 +357,14 @@ answers `admin_login_required` without it; login attempts limited per IP; Origin
   `git.<action>` with the folder, commit before and after; commit and push without message or file names.
 - `409 git_refused` "someone else changed it" if `expected_head` is not the current commit any more.
 - `GitDiff.text` is what git prints from the first `@@` on, at most 1 MB.
+
+## Database client
+- Supports **PostgreSQL**, **MySQL**, **MariaDB**, **SQLite** (over SSH via stdlib `sqlite3`, no TCP tunnel), **ClickHouse** (native TCP via `asynch`, zero HTTP imports), **Redis / Valkey**, and **MongoDB**.
+- All connections, pools, tunnels, and query history live strictly in memory inside the single backend worker. Every response with rows, documents, keys, or DDL sends `Cache-Control: no-store` and `X-Content-Type-Options: nosniff`.
+- Audit records (`db.*`) contain only metadata (engine, database/target, table/collection name, Redis DB index, counts, duration, status) — never passwords, SQL/command arguments, Redis key names, search needles, row data, or values.
+- Manual tunnel targets pass `check_tunnel_target()` (allows loopback and `ALLOWED_HOSTS`; blocks link-local/metadata/unspecified/multicast).
+- Connections open read-only by default. Switching mode via `PATCH C/db/connections/{db_id}/mode` toggles engine-level read-only enforcement (`SET TRANSACTION READ ONLY` / `mode=ro` / ClickHouse `readonly=1` / Redis read-only command allowlist / MongoDB write guards).
+- SQL engines share `GET /discover`, `GET|POST /connections`, `DELETE /connections/{db_id}`, `PATCH /connections/{db_id}/mode`, `GET /objects` (includes tables, views, materialized views, sequences, functions/routines, and triggers), `GET /structure`, `GET /routine`, `GET /schema-columns`, `GET /er`, `POST /browse` (with `limit`, `offset`, `has_more`, optional `count_exact`), `POST /edits/preview`, `POST /edits/commit`, `POST /query`, `POST /query/{query_id}/cancel`, `POST /format`, `POST /switch-database`, `POST /table-action` (`dry_run` preview + execution for `truncate`, `refresh_mv`, `vacuum_analyze`, `reset_sequence`, `add_column`, `drop_column`, `rename_column`, `add_index`, `drop_index`), `POST /search-data` (bounded text search; search needle is never audited), `POST /schema-diff` (cross-schema or cross-connection structural diff), `POST /explain`, `GET /activity`, `POST /activity/{pid}/cancel`, `POST /export` (`csv`/`tsv`/`json`/`jsonl`/`sql`/`html`/`ascii`), `GET /dump`, and `POST /import`.
+- Redis routes (all under `C/db/connections/{db_id}/redis/`): `GET scan` (cursor `SCAN`, never `KEYS *`), `GET key`, `PUT key`, `PATCH ttl`, `DELETE key`, `GET info`, `POST command` (allowlisted in read-only mode; `FLUSHALL`, `FLUSHDB`, `SHUTDOWN`, `DEBUG`, `SLAVEOF`, `REPLICAOF`, `MODULE`, `SCRIPT`, and `KEYS` always blocked).
+- MongoDB routes (all under `C/db/connections/{db_id}/mongo/`): `GET collections`, `POST find` (rejects `$where`, `$function`, `$accumulator`), `GET indexes`, `POST insert`, `PUT update`, `POST delete`, `POST export` (`json` / `jsonl`).
+- See [ADDING_A_DB_CONNECTOR.md](ADDING_A_DB_CONNECTOR.md) for contributor guidelines.

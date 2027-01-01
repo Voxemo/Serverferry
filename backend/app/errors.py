@@ -33,6 +33,12 @@ STATUS = {
     ErrorCode.command_failed: 502,
     ErrorCode.database_unavailable: 503,
     ErrorCode.internal: 500,
+    ErrorCode.db_connection_failed: 502,
+    ErrorCode.db_read_only: 403,
+    ErrorCode.db_query_failed: 400,
+    ErrorCode.db_query_cancelled: 409,
+    ErrorCode.db_conflict: 409,
+    ErrorCode.db_tunnel_blocked: 403,
 }
 
 

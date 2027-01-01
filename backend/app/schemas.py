@@ -66,6 +66,13 @@ class ErrorCode(StrEnum):
     deploy_locked = "deploy_locked"
     second_copy = "second_copy"  # the folder's containers run under another project name
     crane_install_failed = "crane_install_failed"
+    # database client
+    db_connection_failed = "db_connection_failed"
+    db_read_only = "db_read_only"
+    db_query_failed = "db_query_failed"
+    db_query_cancelled = "db_query_cancelled"
+    db_conflict = "db_conflict"
+    db_tunnel_blocked = "db_tunnel_blocked"
     # generic
     invalid_request = "invalid_request"
     origin_rejected = "origin_rejected"
@@ -1321,6 +1328,572 @@ class AdminAuditEntry(AuditEntry):
 class AdminDeployment(Deployment):
     host_key: str
     label: str | None
+
+
+# --- database client ------------------------------------------------------
+
+DbEngine = Literal["postgres", "mysql", "mariadb", "sqlite", "redis", "mongodb", "clickhouse"]
+DbObjectKind = Literal["table", "view", "materialized_view", "sequence", "function", "trigger"]
+DbFilterOp = Literal[
+    "=", "!=", ">", ">=", "<", "<=", "like", "ilike", "in", "not_in", "is_null", "is_not_null",
+]
+DbRiskKind = Literal["drop", "truncate", "alter", "delete_all", "update_all", "grant", "explain_write", "multi_write"]
+DbExportFormat = Literal["csv", "tsv", "json", "jsonl", "sql", "html", "ascii"]
+DbTableActionKind = Literal[
+    "truncate",
+    "refresh_mv",
+    "vacuum_analyze",
+    "reset_sequence",
+    "add_column",
+    "drop_column",
+    "rename_column",
+    "add_index",
+    "drop_index",
+]
+
+
+class DbCapabilities(BaseModel):
+    engine: DbEngine
+    supports_sql: bool = True
+    supports_transactions: bool = True
+    supports_explain: bool = True
+    supports_fk: bool = True
+    supports_ddl: bool = True
+    supports_cancel: bool = True
+    supports_dump: bool = True
+    supports_edit: bool = True
+
+
+class DbDiscovered(BaseModel):
+    container_id: str
+    container_name: str
+    image: str
+    engine: DbEngine
+    state: str
+    ports: str
+    suggested_user: str | None = None
+    suggested_database: str | None = None
+    suggested_port: int | None = None
+
+
+class DbConnectRequest(BaseModel):
+    engine: DbEngine = "postgres"
+    container_id: str | None = Field(default=None, pattern=CONTAINER_PATTERN)
+    host: str | None = Field(default=None, max_length=253)
+    port: int | None = Field(default=None, ge=1, le=65535)
+    username: str = Field(default="", max_length=128)
+    password: SecretStr = Field(default=SecretStr(""))
+    database: str = Field(min_length=1, max_length=1024)
+    read_only: bool = True
+    label: str | None = Field(default=None, max_length=80, pattern=PLAIN_TEXT_PATTERN)
+
+
+class DbConnection(BaseModel):
+    id: str
+    engine: DbEngine
+    label: str
+    container_id: str | None = None
+    host: str
+    port: int
+    username: str
+    database: str
+    read_only: bool
+    server_version: str | None = None
+    via: Literal["tunnel", "direct"] = "tunnel"
+    connected_at: datetime
+    capabilities: DbCapabilities
+
+
+class DbModeRequest(BaseModel):
+    read_only: bool
+
+
+class DbObjectSummary(BaseModel):
+    schema_name: str
+    name: str
+    kind: DbObjectKind
+    row_estimate: int | None = None
+    size_bytes: int | None = None
+    index_bytes: int | None = None
+    total_bytes: int | None = None
+    table_name: str | None = None  # for triggers
+    signature: str | None = None  # for functions/procedures
+    language: str | None = None  # for functions/procedures
+
+
+class DbRoutineDetail(BaseModel):
+    schema_name: str
+    name: str
+    kind: DbObjectKind
+    language: str | None = None
+    return_type: str | None = None
+    args: str | None = None
+    table_name: str | None = None
+    ddl: str
+
+
+class DbSchemaColumnsResponse(BaseModel):
+    schema_name: str
+    columns: dict[str, list["DbColumnInfo"]]
+
+
+class DbFormatRequest(BaseModel):
+    sql: str = Field(min_length=1, max_length=200_000)
+
+
+class DbFormatResponse(BaseModel):
+    sql: str
+
+
+class DbSwitchDatabaseRequest(BaseModel):
+    database: str = Field(min_length=1, max_length=128)
+
+
+class DbTableActionRequest(BaseModel):
+    action: DbTableActionKind
+    schema_name: str = Field(min_length=1, max_length=128)
+    name: str = Field(min_length=1, max_length=128)
+    dry_run: bool = True
+    # Optional DDL parameters for Table Designer actions
+    column_name: str | None = Field(default=None, max_length=128)
+    new_name: str | None = Field(default=None, max_length=128)
+    data_type: str | None = Field(default=None, max_length=128)
+    nullable: bool = True
+    default_expr: str | None = Field(default=None, max_length=256)
+    index_name: str | None = Field(default=None, max_length=128)
+    index_columns: list[str] = Field(default_factory=list, max_length=16)
+    index_unique: bool = False
+    cascade: bool = False
+    sequence_value: int | None = Field(default=None, ge=1)
+
+
+class DbTableActionResult(BaseModel):
+    dry_run: bool
+    executed: bool
+    statements: list[str]
+    message: str
+
+
+class DbSearchDataRequest(BaseModel):
+    schema_name: str = Field(min_length=1, max_length=128)
+    query: str = Field(min_length=1, max_length=200)
+    max_tables: int = Field(default=25, ge=1, le=60)
+    max_hits_per_table: int = Field(default=10, ge=1, le=50)
+    case_sensitive: bool = False
+
+
+class DbSearchDataHit(BaseModel):
+    schema_name: str
+    table: str
+    column: str
+    pk: dict[str, Any] = Field(default_factory=dict)
+    preview: str
+
+
+class DbSearchDataResponse(BaseModel):
+    hits: list[DbSearchDataHit]
+    tables_scanned: int
+    truncated: bool = False
+    duration_ms: float = 0.0
+
+
+class DbSchemaDiffRequest(BaseModel):
+    source_schema: str = Field(min_length=1, max_length=128)
+    target_schema: str = Field(min_length=1, max_length=128)
+    target_db_id: str | None = Field(default=None, max_length=64)
+
+
+class DbColumnDiffItem(BaseModel):
+    name: str
+    status: Literal["added", "removed", "changed"]
+    source_type: str | None = None
+    target_type: str | None = None
+    detail: str | None = None
+
+
+class DbTableDiffItem(BaseModel):
+    table: str
+    status: Literal["added", "removed", "changed"]
+    columns: list[DbColumnDiffItem] = Field(default_factory=list)
+    indexes_added: list[str] = Field(default_factory=list)
+    indexes_removed: list[str] = Field(default_factory=list)
+    fks_added: list[str] = Field(default_factory=list)
+    fks_removed: list[str] = Field(default_factory=list)
+
+
+class DbSchemaDiffResponse(BaseModel):
+    source_label: str
+    target_label: str
+    tables: list[DbTableDiffItem]
+    identical: bool
+    summary: str
+
+
+class DbSchemaObjects(BaseModel):
+    database: str
+    databases: list[str]
+    schemas: list[str]
+    objects: list[DbObjectSummary]
+
+
+class DbColumnInfo(BaseModel):
+    name: str
+    data_type: str
+    nullable: bool
+    default: str | None = None
+    is_pk: bool = False
+    is_unique: bool = False
+    is_generated: bool = False
+    comment: str | None = None
+
+
+class DbForeignKey(BaseModel):
+    name: str
+    column: str
+    ref_schema: str
+    ref_table: str
+    ref_column: str
+    on_update: str | None = None
+    on_delete: str | None = None
+
+
+class DbIndexInfo(BaseModel):
+    name: str
+    columns: list[str]
+    unique: bool
+    primary: bool
+    method: str
+    size_bytes: int | None = None
+    scans: int | None = None
+    definition: str
+
+
+class DbConstraintInfo(BaseModel):
+    name: str
+    kind: str  # PRIMARY KEY | FOREIGN KEY | UNIQUE | CHECK
+    definition: str
+
+
+class DbTableStructure(BaseModel):
+    schema_name: str
+    name: str
+    kind: DbObjectKind
+    columns: list[DbColumnInfo]
+    primary_key: list[str]
+    foreign_keys: list[DbForeignKey]
+    referenced_by: list[DbForeignKey]
+    indexes: list[DbIndexInfo]
+    constraints: list[DbConstraintInfo]
+    ddl: str
+    row_estimate: int | None = None
+    total_bytes: int | None = None
+
+
+class DbErEdge(BaseModel):
+    name: str
+    from_schema: str
+    from_table: str
+    from_column: str
+    to_schema: str
+    to_table: str
+    to_column: str
+
+
+class DbErTable(BaseModel):
+    schema_name: str
+    name: str
+    columns: list[DbColumnInfo]
+
+
+class DbErGraph(BaseModel):
+    schema_name: str
+    tables: list[DbErTable]
+    edges: list[DbErEdge]
+    mermaid: str
+
+
+class DbFilter(BaseModel):
+    column: str = Field(min_length=1, max_length=128)
+    op: DbFilterOp
+    value: Any = None
+
+
+class DbSort(BaseModel):
+    column: str = Field(min_length=1, max_length=128)
+    direction: Literal["asc", "desc"] = "asc"
+
+
+class DbBrowseRequest(BaseModel):
+    schema_name: str = Field(min_length=1, max_length=128)
+    table: str = Field(min_length=1, max_length=128)
+    filters: list[DbFilter] = Field(default_factory=list, max_length=25)
+    where_sql: str | None = Field(default=None, max_length=2000)
+    sorts: list[DbSort] = Field(default_factory=list, max_length=10)
+    limit: int = Field(default=100, ge=1, le=1000)
+    offset: int = Field(default=0, ge=0, le=10_000_000)
+    count_exact: bool = False
+
+
+class DbResultColumn(BaseModel):
+    name: str
+    data_type: str
+
+
+class DbQueryResult(BaseModel):
+    columns: list[DbResultColumn]
+    rows: list[list[Any]]
+    row_count: int
+    total_count: int | None = None
+    has_more: bool = False
+    duration_ms: float
+    command_tag: str | None = None
+    truncated: bool = False
+    query_id: str | None = None
+    notice: str | None = None
+
+
+class DbEditInsert(BaseModel):
+    kind: Literal["insert"] = "insert"
+    values: dict[str, Any]
+
+
+class DbEditUpdate(BaseModel):
+    kind: Literal["update"] = "update"
+    pk: dict[str, Any]
+    original: dict[str, Any]
+    changes: dict[str, Any]
+
+
+class DbEditDelete(BaseModel):
+    kind: Literal["delete"] = "delete"
+    pk: dict[str, Any]
+    original: dict[str, Any]
+
+
+DbEditOp = Annotated[DbEditInsert | DbEditUpdate | DbEditDelete, Field(discriminator="kind")]
+
+
+class DbEditsRequest(BaseModel):
+    schema_name: str = Field(min_length=1, max_length=128)
+    table: str = Field(min_length=1, max_length=128)
+    ops: list[DbEditOp] = Field(min_length=1, max_length=500)
+
+
+class DbEditsPreview(BaseModel):
+    statements: list[str]
+    count: int
+
+
+class DbEditsResult(BaseModel):
+    committed: bool
+    affected: int
+    statements: list[str]
+    duration_ms: float
+
+
+class DbQueryRequest(BaseModel):
+    sql: str = Field(min_length=1, max_length=200_000)
+    query_id: str | None = Field(default=None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    limit: int = Field(default=500, ge=1, le=5000)
+    confirm_risk: bool = False
+    dry_run_count: bool = False
+
+
+class DbRiskWarning(BaseModel):
+    kind: DbRiskKind
+    message: str
+    statement: str
+    affected_estimate: int | None = None
+
+
+class DbQueryResponse(BaseModel):
+    blocked: bool = False
+    warnings: list[DbRiskWarning] = Field(default_factory=list)
+    results: list[DbQueryResult] = Field(default_factory=list)
+
+
+class DbExplainRequest(BaseModel):
+    sql: str = Field(min_length=1, max_length=200_000)
+    analyze: bool = False
+    confirm_write: bool = False
+
+
+class DbExplainResult(BaseModel):
+    plan: Any
+    raw: str
+    execution_ms: float | None = None
+    planning_ms: float | None = None
+    warnings: list[DbRiskWarning] = Field(default_factory=list)
+
+
+class DbActiveQuery(BaseModel):
+    pid: str
+    username: str | None = None
+    database: str | None = None
+    state: str | None = None
+    wait_event: str | None = None
+    duration_seconds: float | None = None
+    client_addr: str | None = None
+    blocked_by: list[str] = Field(default_factory=list)
+    query: str
+    is_self: bool = False
+
+
+class DbExportRequest(BaseModel):
+    schema_name: str | None = Field(default=None, max_length=128)
+    table: str | None = Field(default=None, max_length=128)
+    sql: str | None = Field(default=None, max_length=200_000)
+    filters: list[DbFilter] = Field(default_factory=list, max_length=25)
+    where_sql: str | None = Field(default=None, max_length=2000)
+    sorts: list[DbSort] = Field(default_factory=list, max_length=10)
+    format: DbExportFormat = "csv"
+    neutralize_formulas: bool = True
+    on_conflict_nothing: bool = False
+    batch_size: int = Field(default=1, ge=1, le=500)
+
+
+class DbImportRequest(BaseModel):
+    schema_name: str = Field(min_length=1, max_length=128)
+    table: str = Field(min_length=1, max_length=128)
+    format: Literal["csv", "json"] = "csv"
+    content: str = Field(min_length=1, max_length=5_000_000)
+    column_map: dict[str, str] = Field(default_factory=dict)  # source_col -> target_col
+    dry_run: bool = True
+    empty_as_null: bool = True
+
+
+class DbImportResult(BaseModel):
+    ok: bool
+    dry_run: bool
+    row_count: int
+    columns: list[str]
+    preview_rows: list[list[Any]] = Field(default_factory=list)
+    errors: list[str] = Field(default_factory=list)
+    duration_ms: float = 0.0
+
+
+# --- redis ----------------------------------------------------------------
+
+
+class RedisKeySummary(BaseModel):
+    key: str
+    type: str
+    ttl: int  # -1 = no expiry, -2 = missing
+
+
+class RedisScanResult(BaseModel):
+    cursor: int
+    keys: list[RedisKeySummary]
+    done: bool
+    dbsize: int
+
+
+class RedisKeyDetail(BaseModel):
+    key: str
+    type: str
+    ttl: int
+    memory_bytes: int | None = None
+    size: int = 0
+    value: Any = None
+    truncated: bool = False
+
+
+class RedisSetKeyRequest(BaseModel):
+    key: str = Field(min_length=1, max_length=512)
+    type: Literal["string", "hash", "list", "set", "zset"] = "string"
+    value: Any
+    ttl: int | None = Field(default=None, ge=-1, le=315_360_000)
+
+
+class RedisTtlRequest(BaseModel):
+    key: str = Field(min_length=1, max_length=512)
+    ttl: int | None = Field(default=None, ge=-1, le=315_360_000)
+
+
+class RedisInfoSummary(BaseModel):
+    version: str
+    mode: str
+    uptime_seconds: int
+    connected_clients: int
+    used_memory_human: str
+    used_memory_bytes: int
+    maxmemory_human: str
+    dbsize: int
+    hit_rate_pct: float | None = None
+    ops_per_sec: int = 0
+    role: str = "master"
+
+
+class RedisCommandRequest(BaseModel):
+    command: str = Field(min_length=1, max_length=4000)
+
+
+class RedisCommandResult(BaseModel):
+    command: str
+    result: Any = None
+    duration_ms: float = 0.0
+
+
+# --- mongodb --------------------------------------------------------------
+
+
+class MongoCollectionInfo(BaseModel):
+    name: str
+    document_count: int
+    size_bytes: int | None = None
+    index_count: int | None = None
+
+
+class MongoCollectionsResponse(BaseModel):
+    database: str
+    databases: list[str]
+    collections: list[MongoCollectionInfo]
+
+
+class MongoFindRequest(BaseModel):
+    collection: str = Field(min_length=1, max_length=256)
+    filter: dict[str, Any] = Field(default_factory=dict)
+    projection: dict[str, Any] | None = None
+    sort: dict[str, int] = Field(default_factory=dict)
+    skip: int = Field(default=0, ge=0, le=10_000_000)
+    limit: int = Field(default=50, ge=1, le=500)
+
+
+class MongoFindResult(BaseModel):
+    documents: list[dict[str, Any]]
+    count: int
+    total_count: int
+    has_more: bool
+    duration_ms: float
+
+
+class MongoIndexInfo(BaseModel):
+    name: str
+    keys: list[dict[str, str]]
+    unique: bool = False
+    sparse: bool = False
+
+
+class MongoInsertRequest(BaseModel):
+    collection: str = Field(min_length=1, max_length=256)
+    document: dict[str, Any]
+
+
+class MongoUpdateRequest(BaseModel):
+    collection: str = Field(min_length=1, max_length=256)
+    doc_id: Any
+    document: dict[str, Any]
+
+
+class MongoDeleteRequest(BaseModel):
+    collection: str = Field(min_length=1, max_length=256)
+    doc_id: Any
+
+
+class MongoExportRequest(BaseModel):
+    collection: str = Field(min_length=1, max_length=256)
+    filter: dict[str, Any] = Field(default_factory=dict)
+    format: Literal["json", "jsonl"] = "jsonl"
 
 
 Connection.model_rebuild()
